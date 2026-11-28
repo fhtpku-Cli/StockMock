@@ -8,9 +8,9 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
+from app.marketdata_futu_parser import MAX_TCP_PORT
 from app.marketdata_models import MarketDataError
 
-MAX_TCP_PORT: Final = 65535
 _MAX_BODY_BYTES: Final = 1_000_000
 _INIT_PROTOCOL: Final = 1001
 

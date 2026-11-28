@@ -1,0 +1,136 @@
+"""云端异步取数后沿用同步行情解析；每个用途保有独立缓存。"""
+
+from __future__ import annotations
+
+from asyncio import Lock
+from collections import OrderedDict
+from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from time import monotonic
+from typing import TYPE_CHECKING, Final
+
+from app.marketdata_daily import SDK_URL, decoder_script, extract_decoder
+from app.marketdata_models import MarketDataError
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+_MAX_ENTRIES: Final = 256
+_MAX_DECODED: Final = 32
+_MAX_OUTPUT: Final = 1_000_000
+
+
+@dataclass(frozen=True, slots=True)
+class _Read:
+    url: str
+    ttl: int
+    limit: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Decode:
+    symbol: str
+    raw: bytes
+    sdk: bytes
+
+
+class _PendingError(Exception):
+    def __init__(self, operation: _Read | _Decode) -> None:
+        self.operation: _Read | _Decode = operation
+        super().__init__()
+
+
+class CloudMarketSource:
+    """用私有服务执行 I/O；prepare 只能包装可重复调用的只读行情操作。"""
+
+    def __init__(
+        self, fetch_bytes: Callable[[str, int], Awaitable[bytes]], decode_script: Callable[[str], Awaitable[str]]
+    ) -> None:
+        """在交易、展示和计划分别构造实例，限定错误、原始响应与解码结果的可见范围。"""
+        self._fetch: Callable[[str, int], Awaitable[bytes]] = fetch_bytes
+        self._evaluate: Callable[[str], Awaitable[str]] = decode_script
+        self._lock: Lock = Lock()
+        self._reads: OrderedDict[str, tuple[float, datetime, bytes | MarketDataError]] = OrderedDict()
+        self._decoded: OrderedDict[str, tuple[_Decode, str | MarketDataError]] = OrderedDict()
+        self._fresh: ContextVar[set[str] | None] = ContextVar("fresh_market_reads", default=None)
+
+    async def prepare[T](self, read: Callable[[], T]) -> T:
+        """解析器请求的每个数据源只在未命中时读取，重试只读函数直至解析完成。"""
+        async with self._lock:
+            self._decoded = OrderedDict((k, v) for k, v in self._decoded.items() if isinstance(v[1], str))
+            token = self._fresh.set(set())
+            try:
+                while True:
+                    try:
+                        return read()
+                    except _PendingError as pending:
+                        operation = pending.operation
+                    if isinstance(operation, _Read):
+                        await self._download(operation)
+                    else:
+                        await self._decode(operation)
+            finally:
+                self._fresh.reset(token)
+
+    def load(self, url: str, ttl: int, limit: int, boundary: datetime | None) -> tuple[bytes, datetime]:
+        """保留实际取得时间；日线的时间条件只能刷新成功结果。"""
+        if url.startswith("futu:"):
+            raise MarketDataError("futu_not_configured", "云端无法连接本机 OpenD，港股五分钟区间不可用")
+        fresh = self._fresh.get()
+        entry = self._reads.get(url)
+        if entry is not None:
+            expiry, retrieved_at, value = entry
+            if expiry > monotonic():
+                if isinstance(value, MarketDataError):
+                    raise MarketDataError(value.code, value.detail)
+                if boundary is None or retrieved_at >= boundary or (fresh is not None and url in fresh):
+                    return value, retrieved_at
+        if fresh is None:
+            raise MarketDataError("market_data_not_prepared", "行情尚未取得")
+        raise _PendingError(_Read(url, ttl, limit))
+
+    def decode(self, raw: bytes, sdk: bytes, symbol: str) -> str:
+        """仅复用与原始载荷和 SDK 完全对应的沙箱结果。"""
+        work = _Decode(symbol, raw, sdk)
+        entry = self._decoded.get(symbol)
+        if entry is not None and entry[0] == work:
+            value = entry[1]
+            if isinstance(value, MarketDataError):
+                raise MarketDataError(value.code, value.detail)
+            return value
+        if self._fresh.get() is None:
+            raise MarketDataError("market_data_not_prepared", "日线尚未解码")
+        raise _PendingError(work)
+
+    async def _download(self, work: _Read) -> None:
+        ttl = work.ttl
+        value: bytes | MarketDataError
+        try:
+            value = await self._fetch(work.url, work.limit)
+            if len(value) > work.limit:
+                value, ttl = MarketDataError("response_too_large", f"limit={work.limit}"), 15
+            elif work.url == SDK_URL:
+                _ = extract_decoder(value)
+        except MarketDataError as error:
+            value, ttl = MarketDataError(error.code, error.detail), 15
+        self._reads[work.url] = (monotonic() + ttl, datetime.now(UTC), value)
+        self._reads.move_to_end(work.url)
+        if len(self._reads) > _MAX_ENTRIES:
+            _ = self._reads.popitem(last=False)
+        fresh = self._fresh.get()
+        if fresh is not None:
+            fresh.add(work.url)
+
+    async def _decode(self, work: _Decode) -> None:
+        value: str | MarketDataError
+        try:
+            value = await self._evaluate(decoder_script(work.raw, work.sdk, work.symbol))
+            if len(value) > _MAX_OUTPUT:
+                value = MarketDataError("invalid_daily_decoded", "解码结果不是有界 JSON")
+        except MarketDataError as error:
+            value = MarketDataError(error.code, error.detail)
+        self._decoded[work.symbol] = (work, value)
+        self._decoded.move_to_end(work.symbol)
+        if len(self._decoded) > _MAX_DECODED:
+            _ = self._decoded.popitem(last=False)

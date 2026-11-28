@@ -3,15 +3,16 @@
 import os
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
-from typing import ClassVar, Literal, assert_never
+from typing import ClassVar, Final, Literal, assert_never
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from app.instrument_registry import resolve_rule
 from app.instrument_rules import InstrumentRule
-from app.marketdata_futu import MAX_TCP_PORT
 from app.marketdata_models import MarketDataError, Quote
+
+MAX_TCP_PORT: Final = 65535
 
 
 class _Row(BaseModel):

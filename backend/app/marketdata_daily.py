@@ -7,7 +7,6 @@ from decimal import Decimal
 from typing import ClassVar, Final
 from zoneinfo import ZoneInfo
 
-import quickjs
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from app.discovery_models import ObservationInstrument, observation_identity
@@ -39,8 +38,8 @@ def extract_decoder(sdk: bytes) -> str:
     return function
 
 
-def decode_daily(raw: bytes, sdk: bytes, symbol: str) -> str:
-    """隔离上下文限制 CPU、内存和栈；不注册网络、文件或 Python 回调。"""
+def decoder_script(raw: bytes, sdk: bytes, symbol: str) -> str:
+    """仅把已校验的官方解码函数与当前标的编码交给沙箱。"""
     if len(raw) > _MAX_INPUT:
         raise MarketDataError("invalid_daily_encoding", "日线响应超出上限")
     pattern = rb"\s*var KLC_KL_" + re.escape(symbol.encode()) + rb'="([A-Za-z0-9+/]+)"\s*;'
@@ -49,11 +48,18 @@ def decode_daily(raw: bytes, sdk: bytes, symbol: str) -> str:
         raise MarketDataError("invalid_daily_encoding", symbol)
     encoded = match[1].decode("ascii")
     function = extract_decoder(sdk)
+    return f"JSON.stringify(({function})({json.dumps(encoded)}).slice(-252))"
+
+
+def decode_daily(raw: bytes, sdk: bytes, symbol: str) -> str:
+    """隔离上下文限制 CPU、内存和栈；不注册网络、文件或 Python 回调。"""
+    import quickjs  # noqa: PLC0415 -- Workers 的 QuickJS 由私有 Wasm 服务提供。
+
+    script = decoder_script(raw, sdk, symbol)
     context = quickjs.Context()
     context.set_memory_limit(32 * 1024 * 1024)
     context.set_max_stack_size(512 * 1024)
     context.set_time_limit(0.5)
-    script = f"JSON.stringify(({function})({json.dumps(encoded)}).slice(-252))"
     try:
         result = context.eval(script)
     except quickjs.JSException as exc:

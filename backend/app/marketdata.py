@@ -2,20 +2,15 @@
 
 from __future__ import annotations
 
-import logging
-import socket
 from datetime import UTC, datetime
 from threading import Lock
 from time import monotonic
 from typing import TYPE_CHECKING, ClassVar, Final, assert_never
 
-import httpx2
-
 from app.discovery_models import ObservationInstrument, observation_identity
 from app.instrument_registry import resolve_rule
 from app.marketdata_daily import SDK_URL, decode_daily, extract_decoder, parse_daily
-from app.marketdata_futu import FutuOpenD
-from app.marketdata_futu_parser import futu_port, parse_futu_intraday
+from app.marketdata_futu_parser import parse_futu_intraday
 from app.marketdata_models import Bar, Currency, FxRate, MarketDataError, Quote
 from app.marketdata_parsers import instrument_config, parse_fx, parse_history, parse_intraday, parse_quote
 from app.marketdata_reference import QuoteReference, checked_chart_bars, parse_previous_close
@@ -26,6 +21,7 @@ if TYPE_CHECKING:
     from _thread import LockType
 
     from app.instrument_rules import InstrumentRule
+    from app.marketdata_cloud import CloudMarketSource
 
 __all__ = [
     "Bar",
@@ -41,23 +37,20 @@ __all__ = [
 _MAX_CACHE_ENTRIES: Final = 256
 
 
-def _log_response(response: httpx2.Response) -> None:
-    logging.getLogger(__name__).debug(
-        "market_data_response host=%s status=%d", response.request.url.host, response.status_code
-    )
-
-
 class MarketDataClient:
     """维护线程安全响应缓存，合并并发请求并保留最初取得时间。"""
 
     response_limit: ClassVar[int] = 1_000_000
 
-    def __init__(self) -> None:
+    def __init__(self, source: CloudMarketSource | None = None) -> None:
         """每个客户端独立缓存，锁覆盖未命中请求以防并发重复访问。"""
+        self.source: CloudMarketSource | None = source
         self._lock: LockType = Lock()
         self._cache: dict[str, tuple[float, datetime, bytes | MarketDataError]] = {}
 
     def _load(self, url: str, ttl: int, *, retrieved_not_before: datetime | None = None) -> tuple[bytes, datetime]:
+        if self.source is not None:
+            return self.source.load(url, ttl, self.response_limit, retrieved_not_before)
         with self._lock:
             entry = self._cache.get(url)
             early = (
@@ -89,35 +82,9 @@ class MarketDataClient:
                     assert_never(value)
 
     def _get(self, url: str) -> bytes:
-        if url.startswith("futu:"):
-            return FutuOpenD(futu_port()).history_bytes(url.removeprefix("futu:"))
-        transport = httpx2.HTTPTransport(
-            http2=True,
-            retries=3,
-            limits=httpx2.Limits(max_connections=200, max_keepalive_connections=40, keepalive_expiry=30),
-            socket_options=[(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)],
-        )
-        try:
-            with (
-                httpx2.Client(
-                    transport=transport,
-                    timeout=httpx2.Timeout(connect=5, read=15, write=10, pool=10),
-                    follow_redirects=True,
-                    event_hooks={"response": [_log_response]},
-                ) as client,
-                client.stream("GET", url) as response,
-            ):
-                _ = response.raise_for_status()
-                chunks = bytearray()
-                for chunk in response.iter_bytes():
-                    chunks.extend(chunk)
-                    if len(chunks) > self.response_limit:
-                        raise MarketDataError("response_too_large", f"limit={self.response_limit}")
-                return bytes(chunks)
-        except httpx2.HTTPStatusError as exc:
-            raise MarketDataError("http_error", str(exc.response.status_code)) from exc
-        except httpx2.RequestError as exc:
-            raise MarketDataError("network_error", type(exc).__name__) from exc
+        from app.marketdata_native import fetch_bytes  # noqa: PLC0415 -- 仅本机加载 HTTP/2 和 OpenD。
+
+        return fetch_bytes(url, self.response_limit)
 
     def quote(self, symbol: str | InstrumentRule | ObservationInstrument) -> Quote:
         """获取只供观察和估值的真实快照。"""
@@ -161,7 +128,8 @@ class MarketDataClient:
             sdk, _ = self._load(SDK_URL, 86400)
             url = f"https://finance.sina.com.cn/us_stock/company/hisdata/klc_kl_{rule.symbol}.js"
             raw, retrieved_at = self._load(url, 3600, retrieved_not_before=retrieved_not_before)
-            return parse_daily(decode_daily(raw, sdk, rule.symbol), rule, retrieved_at)
+            decoder = decode_daily if self.source is None else self.source.decode
+            return parse_daily(decoder(raw, sdk, rule.symbol), rule, retrieved_at)
         url = tencent_history_url(rule, 30)
         raw, retrieved_at = self._load(url, 3600, retrieved_not_before=retrieved_not_before)
         return parse_history(raw, symbol, retrieved_at)
