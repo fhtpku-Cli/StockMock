@@ -8,10 +8,12 @@ from zoneinfo import ZoneInfo
 import exchange_calendars as xcals
 import pytest
 
-from app.calendar import calendar, is_open, window
+from app.calendar import is_open, window
+from app.calendar_table import ExchangeCalendar
 from app.catalog import instrument
 from app.market_session import project
 from tests.market_session_support import receipt
+from tools.generate_calendars import build
 
 # HKEX: https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/SEHK/2026/ce_SEHK_CT_077_2026.pdf
 # NYSE: https://www.nyse.com/trade/hours-calendars
@@ -123,14 +125,8 @@ def test_later_default_when_dependency_rolls_forward(
     # Given: 控制依赖的默认日期，实例仍由真实依赖生成；显式范围先使其工厂缓存失配。
     future = xcals.get_calendar(name, end="2028-12-29").last_session
     monkeypatch.setattr(import_module("exchange_calendars.exchange_calendar"), "GLOBAL_DEFAULT_END", future)
-    calendar.cache_clear()
-    try:
-        # When: 共享入口在未来默认已超过最低覆盖日期时重新取得实例。
-        cal = calendar(market)
-        # Then: 年末以后真实交易日仍可访问，没有缩回 2028/1/3。
-        assert cal.last_session.to_pydatetime().date() == date(2028, 12, 29)
-        assert cal.date_to_session("2028-12-29", direction="none").to_pydatetime().date() == date(2028, 12, 29)
-        receipt(f"implementation-future-default-{market}.txt", cal.last_session.to_pydatetime().isoformat())
-    finally:
-        calendar.cache_clear()
-        _ = xcals.get_calendar(name, end="2028-01-03")
+    # 重新构建后，运行时可查询默认范围新增的交易日。
+    cal = ExchangeCalendar(build(market))
+    assert cal.last_session.to_pydatetime().date() == date(2028, 12, 29)
+    assert cal.date_to_session("2028-12-29", direction="none").to_pydatetime().date() == date(2028, 12, 29)
+    receipt(f"implementation-future-default-{market}.txt", cal.last_session.to_pydatetime().isoformat())

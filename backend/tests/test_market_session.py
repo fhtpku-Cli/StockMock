@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 if TYPE_CHECKING:
-    from exchange_calendars import Timestamp
+    from app.calendar_table import Timestamp
 from pydantic import ValidationError
 
 from app.calendar import calendar
@@ -136,7 +136,7 @@ def test_bad_break_when_only_one_end_is_missing(monkeypatch: pytest.MonkeyPatch,
     hk = calendar("HK")
     missing = hk.session_break_start(hk.date_to_session("2026-12-24", direction="none"))
 
-    def missing_break(_session: Timestamp) -> Timestamp:
+    def missing_break(_session: Timestamp) -> Timestamp | None:
         return missing
 
     monkeypatch.setattr(calendar("CN"), method, missing_break)

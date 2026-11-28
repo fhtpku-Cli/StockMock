@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Final
 from zoneinfo import ZoneInfo
 
 if TYPE_CHECKING:
-    from exchange_calendars import ExchangeCalendar, Timestamp
+    from app.calendar_table import ExchangeCalendar, Timestamp
 
 from app.calendar import calendar
 from app.market_session_models import TIMEZONES, Market, MarketSessionView, Phase, SupportPeriod
@@ -29,13 +29,13 @@ def _periods(cal: ExchangeCalendar, session: Timestamp, market: Market) -> Sessi
     opening = cal.session_open(session).to_pydatetime()
     closing = cal.session_close(session).to_pydatetime()
     end = closing - (timedelta(minutes=3) if market == "CN" else timedelta())
-    first = cal.session_break_start(session).to_pydatetime()
-    last = cal.session_break_end(session).to_pydatetime()
-    # 上游 NaT 的 ISO 表示固定为 NaT；两个缺失才表示无午休。
-    missing_first, missing_last = first.isoformat() == "NaT", last.isoformat() == "NaT"
-    if missing_first and missing_last:
+    start, stop = cal.session_break_start(session), cal.session_break_end(session)
+    if start is None and stop is None:
         return SessionPeriods((SupportPeriod(start=opening, end=end),), closing)
-    if missing_first or missing_last or not opening < first < last < end:
+    if start is None or stop is None:
+        raise ValueError("invalid_calendar_break")
+    first, last = start.to_pydatetime(), stop.to_pydatetime()
+    if not opening < first < last < end:
         raise ValueError("invalid_calendar_break")
     return SessionPeriods((SupportPeriod(start=opening, end=first), SupportPeriod(start=last, end=end)), closing)
 
