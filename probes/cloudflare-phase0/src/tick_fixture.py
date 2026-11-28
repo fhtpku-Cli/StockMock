@@ -111,14 +111,14 @@ def run(storage):
     )
     quote = core.Quote(
         "TEST199",
-        Decimal("10"),
+        Decimal(10),
         "CNY",
         END,
         NOW,
         "fixture",
         True,
         START,
-        Decimal("1000"),
+        Decimal(1000),
     )
     provider = SimpleNamespace(
         intraday=lambda symbol: (quote,),
@@ -143,6 +143,8 @@ def run(storage):
         or state.orders[0].status != "filled"
         or state.cash["CNY"] != Decimal("998999.50")
         or len(state.lots) != 1
+        or state.lots[0].quantity != 100
+        or state.orders[0].fee != Decimal("0.50")
         or len(state.ledger) != 2
         or point.total_assets_cny != Decimal("999999.50")
         or point.status != "complete"
@@ -151,6 +153,11 @@ def run(storage):
         raise ValueError("synthetic tick result mismatch")
     return {
         "filled": 1,
+        "cash_cny": str(state.cash["CNY"]),
+        "quantity": state.lots[0].quantity,
+        "fee_cny": str(state.orders[0].fee),
+        "ledger": [(row.kind, str(row.amount)) for row in state.ledger],
+        "total_assets_cny": str(point.total_assets_cny),
         "ledger_rows": len(state.ledger),
         "snapshot": point.status,
         "heartbeat": bool(heartbeat),
