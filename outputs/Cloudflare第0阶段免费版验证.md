@@ -2,7 +2,29 @@
 
 2026-11-29，在独立分支 `codex/cloudflare-phase0` 上完成。本人授权在自己的 Cloudflare 账号部署临时资源，先用免费版。本轮沿用此前确认的 Free 套餐，未办理订阅或升级。此次凭据可部署 Worker、读取运行指标，订阅查询接口返回 403，未独立复核账单。正式服务继续在 Mac 上运行。
 
-**账本拆分对照通过，可以重新评估第 1 阶段。** 16 组成对交易的结果一致，合并版账本的最高观测内存为 90.18 MB，拆分版为 84.84 MB。同轮降低 5.34 MB，拆分版距离项目的 100 MB 上限还有 15.16 MB。拆分后的网页入口单独观测到 108.20 MB，整体迁移仍待评估，正式服务继续在 Mac 上运行。
+**第 0 阶段代表性交易和网页入口均已达标。** 账本采用独立 Python 实例，16 组成对交易的结果一致，最高观测内存为 84.84 MB。后续采用原生 JavaScript 网页入口，本次 8 组对照中该入口最高观测为 1.62 MB，FastAPI 对照入口为 103.47 MB。迁移开发进入第 1 阶段；完整应用、持久登录、真实行情和正式切换分别在后续阶段验收。
+
+## 网页入口云端对照
+
+北京时间 2026-11-29 07:43 至 07:45，免费账号下部署了两个受保护的临时 HTTP 入口，绑定同一私有 Python SQLite Durable Object。原生 JavaScript 入口的最高整实例观测为 1,616,262 字节，FastAPI 入口为 103,473,790 字节。轻量入口在本轮代表性路由下通过小于 100 MB 的目标。
+
+| 北京时间 | FastAPI 字节数 | 原生 JavaScript 字节数 |
+| --- | ---: | ---: |
+| 07:43 | 103,470,423 | 1,615,069 |
+| 07:44 | 103,473,790 | 1,616,262 |
+| 07:45 | 90,977,503 | 1,352,541 |
+
+分别按脚本名、部署版本与 fetch 事件读取 `workersInvocationsAdaptive.max.memoryUsageBytes`。三个请求分钟都有结果。客户端两组各完成 64 次 HTTP 请求，平台聚合请求数分别为 63 和 64；内存按平台已观测样本报告。部署后首次访问以及后续连续调用均包含在内，未将单个 HTTP 请求标记为确定的冷启动。
+
+| 场景 | 执行与观察 | 本地私有证据文件 |
+| --- | --- | --- |
+| 同一套账本的有效与无效流程 | `exercise.py` 每版八组。读写缺凭据返回 403，数量为零返回 422；无效请求前后完整读取摘要一致。有效单买入 100 股，现金 998999.50，资金流水两笔，完整快照 999999.50。另核对了拒绝确由应用返回。 | `http-pairs.jsonl`、`auth-check.json` |
+| 网页入口内存达标 | `metric_read.py` 核对回执部署版本，再由 `summarize.py` 校验所有交易分钟、逐组账务及拒绝情况。 | `summary.json`、`fast-queries.jsonl`、`native-queries.jsonl`、对应的部署日志 |
+| 清理 | `cleanup.py` 仅删除本轮三个 Worker。账号 Worker 与 DO 命名空间清单逐项恢复为 4 和 0。 | `before.json`、`after.json` |
+
+复现时从仓库根目录执行 `python3.14 probes/cloudflare-phase0/prepare_comparison.py <新私有目录> --http-entry`，依次部署 `ledger`、`fast` 与 `native`，前两者使用已有 pywrangler、后者使用 Wrangler。随后运行 `python3.14 probes/cloudflare-phase0/http_entry/exercise.py <新私有目录> <workers子域名>`。两入口的鉴权使用临时 Bearer。正式登录 Cookie、完整前后端、实际全量依赖与全天负载仍须分别在后续阶段验收。
+
+该次入口实测的本地私有证据目录为 `.omo/evidence/http-entry/`。
 
 ## 账本拆分前后的云端对照
 

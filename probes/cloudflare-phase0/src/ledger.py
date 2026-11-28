@@ -9,6 +9,17 @@ from workers import DurableObject
 
 
 class LedgerProbe(DurableObject):
+    async def account_summary(self):
+        state = tick_fixture.ProbeStore(self.ctx.storage).read()
+        return json.dumps(
+            {
+                "cash_cny": str(state.cash["CNY"]),
+                "quantity": sum(lot.quantity for lot in state.lots),
+                "ledger_rows": len(state.ledger),
+                "order_status": state.orders[0].status,
+            }
+        )
+
     async def inspect_transactions(self):
         store = self.ctx.storage
         sql = store.sql
