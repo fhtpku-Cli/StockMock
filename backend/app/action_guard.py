@@ -1,16 +1,16 @@
 """下单事务再次检查公司行动，防止采价与调整之间的竞争。"""
 
-import sqlite3
 from datetime import datetime
 
 from app.calendar import prior_session_day, window
 from app.marketdata import Quote
 from app.models import DomainError, Instrument
 from app.personal_models import Adjustment
+from app.sql import Connection
 from app.storage import read_rows
 
 
-def check_actions(connection: sqlite3.Connection, round_id: str, item: Instrument, quote: Quote, now: datetime) -> None:
+def check_actions(connection: Connection, round_id: str, item: Instrument, quote: Quote, now: datetime) -> None:
     """只有动作之后的样本和匹配的日价格参考才能受理。"""
     actions = [
         Adjustment.model_validate_json(row[0])

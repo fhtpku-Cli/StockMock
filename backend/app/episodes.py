@@ -11,6 +11,7 @@ from pydantic import AwareDatetime, PlainSerializer
 from app.calendar import calendar
 from app.models import Currency, Instrument, Model, Order, State
 from app.personal_models import Adjustment
+from app.sql import Connection
 from app.storage import Store, read_rows
 
 EventKind = Literal["first_buy", "add", "reduce", "close", "split", "dividend", "anomaly"]
@@ -477,7 +478,8 @@ def replay(
 
 def position_episodes(store: Store, item: Instrument, as_of: datetime) -> PositionEpisodes:
     """在一个只读事务中取得活动轮次和该轮该证券的全部调整。"""
-    with store.read_transaction() as connection:
+
+    def read_inputs(connection: Connection) -> tuple[State, list[Adjustment]]:
         state = store.load(connection)
         adjustments = [
             Adjustment.model_validate_json(row[0])
@@ -487,4 +489,7 @@ def position_episodes(store: Store, item: Instrument, as_of: datetime) -> Positi
                 (state.id, item.symbol),
             )
         ]
+        return state, adjustments
+
+    state, adjustments = store.snapshot(read_inputs)
     return replay(state, adjustments, item, as_of)

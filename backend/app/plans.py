@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import uuid4
@@ -11,6 +10,7 @@ from zoneinfo import ZoneInfo
 from app.discovery_models import ObservationInstrument
 from app.models import DomainError, Instrument, Order, OrderInput, PlanSnapshot, State, plan_sync_conflict
 from app.plan_models import Monitoring, Plan, PlanInput, PlanUpdate
+from app.sql import Connection, IntegrityError
 from app.storage import Store, read_rows
 
 
@@ -25,7 +25,7 @@ class PlanContext(Protocol):
         ...
 
 
-def load_plan(connection: sqlite3.Connection, plan_id: str) -> Plan:
+def load_plan(connection: Connection, plan_id: str) -> Plan:
     """读取计划及同一修订的观察状态，不混入旧条件结果。"""
     rows = read_rows(connection, "SELECT data FROM plans WHERE id=?", (plan_id,))
     if not rows:
@@ -39,18 +39,20 @@ def load_plan(connection: sqlite3.Connection, plan_id: str) -> Plan:
 
 def get_plan(store: Store, plan_id: str) -> Plan:
     """当前和归档都允许读取。"""
-    with store.transaction() as connection:
-        return load_plan(connection, plan_id)
+    return store.snapshot(lambda connection: load_plan(connection, plan_id))
 
 
 def round_plans(store: Store, round_id: str) -> list[Plan]:
     """按最新创建顺序读取轮次计划。"""
-    with store.transaction() as connection:
+
+    def load_plans(connection: Connection) -> list[Plan]:
         ids = read_rows(connection, "SELECT id FROM plans WHERE round_id=? ORDER BY rowid DESC", (round_id,))
         return [load_plan(connection, row[0]) for row in ids]
 
+    return store.snapshot(load_plans)
 
-def save_plan(connection: sqlite3.Connection, plan: Plan) -> None:
+
+def save_plan(connection: Connection, plan: Plan) -> None:
     """唯一索引在并发创建和激活时保留同证券仅一个活动计划。"""
     try:
         _ = connection.execute(
@@ -65,14 +67,15 @@ def save_plan(connection: sqlite3.Connection, plan: Plan) -> None:
                 plan.model_copy(update={"monitoring": Monitoring()}).model_dump_json(),
             ),
         )
-    except sqlite3.IntegrityError as error:
+    except IntegrityError as error:
         raise DomainError("active_plan_exists", "该证券已有进行中计划，请先结束原计划") from error
 
 
 def create_plan(engine: PlanContext, body: PlanInput, now: datetime) -> Plan:
     """计划只使用已知本地证券；不获取行情、不创建委托。"""
-    item = next((item for item in engine.catalog if item.symbol == body.symbol), None)
-    with engine.store.transaction() as connection:
+
+    def insert_plan(connection: Connection) -> Plan:
+        item = next((item for item in engine.catalog if item.symbol == body.symbol), None)
         if item is None:
             rows = read_rows(connection, "SELECT data FROM observations WHERE symbol=?", (body.symbol,))
             if not rows:
@@ -93,10 +96,13 @@ def create_plan(engine: PlanContext, body: PlanInput, now: datetime) -> Plan:
         save_plan(connection, plan)
         return plan
 
+    return engine.store.atomic(insert_plan)
+
 
 def update_plan(engine: PlanContext, plan_id: str, body: PlanUpdate) -> Plan:
     """整份表单按读取版本更新；结束后的计划只允许继续读取。"""
-    with engine.store.transaction() as connection:
+
+    def edit_plan(connection: Connection) -> Plan:
         state = engine.store.load(connection)
         previous = load_plan(connection, plan_id)
         ensure_current(state, previous)
@@ -117,6 +123,8 @@ def update_plan(engine: PlanContext, plan_id: str, body: PlanUpdate) -> Plan:
         save_plan(connection, plan)
         return plan
 
+    return engine.store.atomic(edit_plan)
+
 
 def ensure_current(state: State, plan: PlanSnapshot) -> None:
     """已归档轮次不可修改，也不可在新轮次关联下单。"""
@@ -124,7 +132,7 @@ def ensure_current(state: State, plan: PlanSnapshot) -> None:
         raise DomainError("archived_plan", "归档轮次的计划只读")
 
 
-def order_snapshot(connection: sqlite3.Connection, state: State, request: OrderInput) -> PlanSnapshot | None:
+def order_snapshot(connection: Connection, state: State, request: OrderInput) -> PlanSnapshot | None:
     """在下单同一事务内核对计划及版本，返回当时依据。"""
     if request.plan_id is None:
         if request.plan_version is not None:
@@ -150,7 +158,7 @@ def check_sync_date(request: OrderInput, now: datetime) -> None:
         raise DomainError("invalid_review_date", "计划复盘日期不能早于北京时间今天", 422)
 
 
-def check_sync_preview(connection: sqlite3.Connection, state: State, request: OrderInput, now: datetime) -> None:
+def check_sync_preview(connection: Connection, state: State, request: OrderInput, now: datetime) -> None:
     """提前报告同步冲突，最终受理由同一写事务的唯一约束决定。"""
     check_sync_date(request, now)
     if request.save_as_plan and read_rows(
@@ -161,7 +169,7 @@ def check_sync_preview(connection: sqlite3.Connection, state: State, request: Or
         raise plan_sync_conflict()
 
 
-def snapshot_request(connection: sqlite3.Connection, request: OrderInput, state: State, order: Order) -> OrderInput:
+def snapshot_request(connection: Connection, request: OrderInput, state: State, order: Order) -> OrderInput:
     """在受理事务内同步建计划，仅为生成快照返回局部关联副本。"""
     if not request.save_as_plan:
         return request

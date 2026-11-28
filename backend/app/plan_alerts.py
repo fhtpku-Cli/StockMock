@@ -9,12 +9,14 @@ from app.marketdata import Quote
 from app.models import DomainError
 from app.plan_models import Alert, Monitoring, Plan
 from app.plans import ensure_current, load_plan
+from app.sql import Connection
 from app.storage import Store, read_rows
 
 
 def alerts(store: Store, round_id: str) -> list[Alert]:
     """读取完整提示供分页或导出使用。"""
-    with store.transaction() as connection:
+
+    def read_alerts(connection: Connection) -> list[Alert]:
         return [
             Alert.model_validate_json(row[0])
             for row in read_rows(
@@ -22,10 +24,13 @@ def alerts(store: Store, round_id: str) -> list[Alert]:
             )
         ]
 
+    return store.snapshot(read_alerts)
+
 
 def read_alert(store: Store, alert_id: str, now: datetime) -> Alert:
     """当前轮次确认已读，重复响应不会改变首次确认时间。"""
-    with store.transaction() as connection:
+
+    def mark_read(connection: Connection) -> Alert:
         rows = read_rows(connection, "SELECT data FROM plan_alerts WHERE id=?", (alert_id,))
         if not rows:
             raise DomainError("alert_missing", "提示不存在", 404)
@@ -38,10 +43,13 @@ def read_alert(store: Store, alert_id: str, now: datetime) -> Alert:
             _ = connection.execute("UPDATE plan_alerts SET data=? WHERE id=?", (alert.model_dump_json(), alert.id))
         return alert
 
+    return store.atomic(mark_read)
+
 
 def persist_alert(store: Store, plan: Plan, alert: Alert) -> None:
     """网络观察后再确认轮次、活动状态及修订，忽略已经失效的结果。"""
-    with store.transaction() as connection:
+
+    def save_alert(connection: Connection) -> None:
         current = load_plan(connection, plan.id)
         if current.version != plan.version or current.status != "active" or store.load(connection).id != plan.round_id:
             return
@@ -49,6 +57,8 @@ def persist_alert(store: Store, plan: Plan, alert: Alert) -> None:
             "INSERT INTO plan_alerts VALUES(?,?,?,?,?,?) ON CONFLICT(plan_id,version,condition) DO NOTHING",
             (alert.id, alert.round_id, alert.plan_id, alert.plan_version, alert.condition, alert.model_dump_json()),
         )
+
+    store.atomic(save_alert)
 
 
 def due_alert(store: Store, plan: Plan, now: datetime) -> None:
@@ -107,17 +117,22 @@ def observe(plan: Plan, quote: Quote | None, now: datetime) -> Monitoring:
 
 def price_alerts(store: Store, plan: Plan, observation: Monitoring) -> None:
     """保存每修订观察状态；有效样本只产生一次目标和止损提示。"""
-    with store.transaction() as connection:
+
+    def save_observation(connection: Connection) -> bool:
         current = load_plan(connection, plan.id)
         state = store.load(connection)
         if current.version != plan.version or current.status != "active" or state.id != plan.round_id:
-            return
+            return False
         ensure_current(state, current)
         _ = connection.execute(
             """INSERT INTO plan_monitoring VALUES(?,?,?) ON CONFLICT(plan_id) DO UPDATE SET
             version=excluded.version,data=excluded.data""",
             (plan.id, plan.version, observation.model_dump_json()),
         )
+        return True
+
+    if not store.atomic(save_observation):
+        return
     if observation.status != "valid" or observation.price is None or observation.checked_at is None:
         return
     conditions: list[Literal["target", "stop"]] = []

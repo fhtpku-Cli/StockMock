@@ -1,7 +1,5 @@
 """启动：uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000。"""
 
-import sqlite3
-from contextlib import closing
 from datetime import UTC, datetime
 from decimal import Decimal
 from http import HTTPStatus
@@ -40,8 +38,7 @@ def place_order(engine: Engine, body: OrderInput, now: datetime, *, retry: bool)
         if not retry or error.status >= HTTPStatus.INTERNAL_SERVER_ERROR:
             raise
         rejection = OrderRejection(code=error.code, message=error.message)
-        with engine.store.transaction() as connection:
-            order = reject_order(connection, body, rejection)
+        order = engine.store.atomic(lambda connection: reject_order(connection, body, rejection))
         if order is None:
             raise rejection.error() from error
     return order
@@ -167,9 +164,7 @@ def register(app: FastAPI, engine: Engine, auth: Auth, worker: Worker, cache: Va
     @app.get("/api/orders/receipts/{request_id}", dependencies=[Depends(auth.require)])
     def receipt(request_id: str) -> OrderView:
         """只读核对原编号的受理结果，包括已经归档的委托。"""
-        with closing(sqlite3.connect(f"{engine.store.path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
-            _ = connection.execute("BEGIN")
-            order = order_receipt(connection, request_id)
+        order = engine.store.snapshot(lambda connection: order_receipt(connection, request_id))
         if order is None:
             raise DomainError("order_receipt_missing", "尚未查询到此编号的已受理委托", 404)
         context = WaitingContext(datetime.now(UTC), engine.paused, worker.failures)

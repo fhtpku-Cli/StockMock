@@ -27,6 +27,7 @@ from app.order_views import order_view
 from app.plan_exports import safe_cell
 from app.plan_reviews import attach_note
 from app.plans import load_plan
+from app.sql import Connection
 from app.storage import read_rows
 
 DETAIL_LIMIT: Final = 500
@@ -73,11 +74,14 @@ def register(app: FastAPI, engine: Engine, auth: Auth) -> None:
             plan_id=body.plan_id,
             created_at=datetime.now(UTC),
         )
-        with engine.store.transaction() as connection:
+
+        def save_note(connection: Connection) -> None:
             state = engine.store.load(connection)
             plan = load_plan(connection, body.plan_id) if body.plan_id else None
             attach_note(state, note, plan)
             engine.store.save(connection, state)
+
+        engine.store.atomic(save_note)
         return note
 
     @app.get("/api/ledger", dependencies=[Depends(auth.require)])
@@ -86,11 +90,12 @@ def register(app: FastAPI, engine: Engine, auth: Auth) -> None:
 
     @app.get("/api/rounds", dependencies=[Depends(auth.require)])
     def rounds() -> list[RoundView]:
-        with engine.store.transaction() as connection:
-            states = [
+        states = engine.store.snapshot(
+            lambda connection: [
                 State.model_validate_json(row[0])
                 for row in read_rows(connection, "SELECT data FROM rounds ORDER BY rowid DESC")
             ]
+        )
         return [RoundView(id=s.id, created_at=s.created_at, archived_at=s.archived_at) for s in states]
 
     @app.post("/api/rounds/reset", dependencies=[Depends(auth.require)])

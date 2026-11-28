@@ -8,13 +8,15 @@ from zoneinfo import ZoneInfo
 
 from app.engine import Engine
 from app.personal_models import SnapshotFailure, ValuationSnapshot
+from app.sql import Connection
 from app.storage import Store, read_rows
 from app.valuation import value_account
 
 
 def snapshots(store: Store, round_id: str) -> list[ValuationSnapshot]:
     """返回实际采集日期；缺失日期由图表保留缺口。"""
-    with store.transaction() as connection:
+
+    def read_points(connection: Connection) -> list[ValuationSnapshot]:
         return [
             ValuationSnapshot.model_validate_json(row[0])
             for row in read_rows(
@@ -24,6 +26,8 @@ def snapshots(store: Store, round_id: str) -> list[ValuationSnapshot]:
             )
         ]
 
+    return store.snapshot(read_points)
+
 
 def capture(engine: Engine, now: datetime | None = None, *, clock: Callable[[], datetime] | None = None) -> None:
     """事务外采集，结束时间标记观察；now仅为受控兼容入口，正式调用使用实时clock。"""
@@ -31,10 +35,13 @@ def capture(engine: Engine, now: datetime | None = None, *, clock: Callable[[], 
     started = read_time()
     day = started.astimezone(ZoneInfo("Asia/Shanghai")).date()
     state = engine.store.read()
-    with engine.store.transaction() as connection:
+
+    def already_complete(connection: Connection) -> bool:
         rows = read_rows(connection, "SELECT data FROM snapshots WHERE round_id=? AND day=?", (state.id, str(day)))
-        if rows and ValuationSnapshot.model_validate_json(rows[0][0]).status == "complete":
-            return
+        return bool(rows) and ValuationSnapshot.model_validate_json(rows[0][0]).status == "complete"
+
+    if engine.store.snapshot(already_complete):
+        return
     valuation = value_account(engine, state, started)
     completed = read_time()
     if completed.astimezone(ZoneInfo("Asia/Shanghai")).date() != day:
@@ -54,7 +61,8 @@ def capture(engine: Engine, now: datetime | None = None, *, clock: Callable[[], 
         price_times=valuation.times,
         first_failure=failure,
     )
-    with engine.store.transaction() as connection:
+
+    def save_point(connection: Connection) -> None:
         if engine.store.load(connection) != state or read_time().astimezone(ZoneInfo("Asia/Shanghai")).date() != day:
             return
         rows = read_rows(connection, "SELECT data FROM snapshots WHERE round_id=? AND day=?", (state.id, str(day)))
@@ -67,9 +75,12 @@ def capture(engine: Engine, now: datetime | None = None, *, clock: Callable[[], 
                 status=previous.status,
                 issues=previous.issues,
             )
-            point = point.model_copy(update={"id": previous.id, "first_failure": first_failure})
+            updated = point.model_copy(update={"id": previous.id, "first_failure": first_failure})
             _ = connection.execute(
-                "UPDATE snapshots SET data=? WHERE round_id=? AND day=?", (point.model_dump_json(), state.id, str(day))
+                "UPDATE snapshots SET data=? WHERE round_id=? AND day=?",
+                (updated.model_dump_json(), state.id, str(day)),
             )
         else:
             _ = connection.execute("INSERT INTO snapshots VALUES(?,?,?)", (state.id, str(day), point.model_dump_json()))
+
+    engine.store.atomic(save_point)

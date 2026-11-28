@@ -1,7 +1,6 @@
 """按需查询公开证券搜索；仅自选元数据持久化，不改变交易白名单。"""
 
 import re
-import sqlite3
 from typing import ClassVar, Final
 from urllib.parse import urlencode
 
@@ -12,6 +11,7 @@ from app.discovery_models import ObservationInstrument
 from app.marketdata import MarketDataClient
 from app.marketdata_models import MarketDataError
 from app.models import DomainError, Instrument
+from app.sql import Connection
 from app.storage import Store, read_rows
 
 _FIELD_COUNT: Final = 5
@@ -19,7 +19,7 @@ _MAX_QUERY: Final = 80
 _SPACE_CODE: Final = 32
 
 
-def persist_observation(connection: sqlite3.Connection, item: Instrument | ObservationInstrument) -> None:
+def persist_observation(connection: Connection, item: Instrument | ObservationInstrument) -> None:
     """与自选写入共用事务，仅持久化已核对的观察身份。"""
     if isinstance(item, ObservationInstrument):
         _ = connection.execute(
@@ -120,8 +120,9 @@ class Discovery(MarketDataClient):
 
     def lookup(self, symbol: str, store: Store) -> ObservationInstrument:
         """先读持久自选身份，否则通过实时搜索核对代码，拒绝任意输入。"""
-        with store.transaction() as connection:
-            rows = read_rows(connection, "SELECT data FROM observations WHERE symbol=?", (symbol,))
+        rows = store.snapshot(
+            lambda connection: read_rows(connection, "SELECT data FROM observations WHERE symbol=?", (symbol,))
+        )
         if rows:
             return ObservationInstrument.model_validate_json(rows[0][0])
         query = symbol.rsplit(".", 1)[0] if symbol.endswith((".SS", ".SZ", ".HK", ".BJ")) else symbol

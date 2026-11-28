@@ -12,6 +12,7 @@ from app.engine import Engine
 from app.marketdata import MarketDataError
 from app.models import Currency, Instrument, State
 from app.personal_models import Adjustment
+from app.sql import Connection
 from app.storage import read_rows
 
 
@@ -137,10 +138,13 @@ def valuation_status(*, missing: bool, stale: bool) -> Literal["complete", "stal
 
 def valuation_actions(engine: Engine, state: State) -> list[Adjustment] | None:
     """在同一短事务读取状态与应收，网络请求不占写事务。"""
-    with engine.store.transaction() as connection:
+
+    def read_actions(connection: Connection) -> list[Adjustment] | None:
         if engine.store.load(connection) != state:
             return None
         return [
             Adjustment.model_validate_json(row[0])
             for row in read_rows(connection, "SELECT data FROM adjustments WHERE round_id=?", (state.id,))
         ]
+
+    return engine.store.snapshot(read_actions)

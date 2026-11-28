@@ -1,6 +1,5 @@
 """同一 SQLite 连接内读取复盘事实，避免嵌套写事务。"""
 
-import sqlite3
 from dataclasses import dataclass
 
 from app.catalog import CATALOG
@@ -10,6 +9,7 @@ from app.models import DomainError, State
 from app.plan_models import Alert, Plan
 from app.plans import load_plan
 from app.review_core_models import Conclusion, Market
+from app.sql import Connection
 from app.storage import Store, read_rows
 
 
@@ -24,7 +24,7 @@ class ReviewContext:
     markets: dict[str, Market]
 
 
-def load_context(connection: sqlite3.Connection, store: Store, round_id: str | None) -> ReviewContext:
+def load_context(connection: Connection, store: Store, round_id: str | None) -> ReviewContext:
     """所有内容使用调用者事务，不做网络请求。"""
     if round_id is None:
         state = store.load(connection)
@@ -59,5 +59,4 @@ def load_context(connection: sqlite3.Connection, store: Store, round_id: str | N
 
 def read_context(store: Store, round_id: str | None = None) -> ReviewContext:
     """面向 HTTP 的一致读取入口。"""
-    with store.transaction() as connection:
-        return load_context(connection, store, round_id)
+    return store.snapshot(lambda connection: load_context(connection, store, round_id))

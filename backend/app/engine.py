@@ -19,6 +19,7 @@ from app.order_builder import OrderContext, build_order
 from app.order_requests import check_expected_round, retry_order
 from app.order_views import candidate_interval
 from app.plans import check_sync_preview, order_snapshot, snapshot_request
+from app.sql import Connection
 from app.storage import Store
 
 
@@ -126,9 +127,10 @@ class Engine:
         )
         if stale and not opening_limit:
             raise DomainError("quote_stale", "行情超过容忍时效，暂停新订单")
-        with self.store.transaction() as connection:
-            state = self.store.load(connection)
-            check_actions(connection, state.id, item, quote, now)
+
+        self.store.snapshot(
+            lambda connection: check_actions(connection, self.store.load(connection).id, item, quote, now)
+        )
         rate = self.optional_rate(item, request, now)
         reference = None
         if item.market == "CN":
@@ -178,11 +180,14 @@ class Engine:
 
     def preview_with_context(self, request: OrderInput, now: datetime) -> PreviewContext:
         """保留构建本笔委托所用的同批输入。"""
-        with self.store.transaction() as connection:
+
+        def verify_plan(connection: Connection) -> None:
             state = self.store.load(connection)
             check_expected_round(request, state.id)
             _ = order_snapshot(connection, state, request)
             check_sync_preview(connection, state, request, now)
+
+        self.store.snapshot(verify_plan)
         quote, rate, reference = self.prepare(request, now)
         state = self.store.read()
         order = build_order(
@@ -237,14 +242,21 @@ class Engine:
 
     def place(self, request: OrderInput, now: datetime) -> Order:
         """以请求编号保证委托受理幂等。"""
-        with self.store.transaction() as connection:
+
+        def check_retry(connection: Connection) -> str | Order:
             saved = retry_order(connection, request)
             if saved is not None:
                 return saved
             round_id = self.store.load(connection).id
             check_expected_round(request, round_id)
+            return round_id
+
+        round_id = self.store.snapshot(check_retry)
+        if isinstance(round_id, Order):
+            return round_id
         quote, rate, reference = self.prepare(request, now)
-        with self.store.transaction() as connection:
+
+        def save_order(connection: Connection) -> Order:
             saved = retry_order(connection, request)
             if saved is not None:
                 return saved
@@ -277,9 +289,12 @@ class Engine:
             )
             return order
 
+        return self.store.atomic(save_order)
+
     def cancel(self, order_id: str, now: datetime) -> Order:
         """记录撤单截止，延迟确认前保持资源占用。"""
-        with self.store.transaction() as connection:
+
+        def cancel_order(connection: Connection) -> Order:
             state = self.store.load(connection)
             for index, original in enumerate(state.orders):
                 if original.id == order_id:
@@ -298,6 +313,8 @@ class Engine:
                     return order
             raise DomainError("order_missing", "委托不存在", 404)
 
+        return self.store.atomic(cancel_order)
+
     def process(self, symbol: str, samples: tuple[Quote, ...], now: datetime, *, allow_timeout: bool = True) -> None:
         """按市场时间处理新增样本，结束状态不可回填。"""
         validate_batch(samples)
@@ -305,7 +322,8 @@ class Engine:
         item = instrument(symbol, self.catalog)
         if not item.tradable:
             samples = ()
-        with self.store.transaction() as connection:
+
+        def process_symbol(connection: Connection) -> None:
             state = self.store.load(connection)
             for index, original in enumerate(state.orders):
                 if original.symbol != symbol or original.status not in ACTIVE:
@@ -329,3 +347,5 @@ class Engine:
                     )
                 state.orders[index] = order
             self.store.save(connection, state)
+
+        self.store.atomic(process_symbol)

@@ -1,11 +1,11 @@
 """兼容旧请求结构，并从订单所属轮次返回幂等重试的最终记录。"""
 
-import sqlite3
 from typing import Final, Literal
 
 from pydantic import TypeAdapter, ValidationError
 
 from app.models import DomainError, Model, Order, OrderInput
+from app.sql import Connection
 from app.storage import read_rows
 
 
@@ -24,7 +24,7 @@ class OrderRejection(Model):
 ORDER_RESULT: Final[TypeAdapter[Order | OrderRejection]] = TypeAdapter(Order | OrderRejection)
 
 
-def saved_result(connection: sqlite3.Connection, response: str) -> Order:
+def saved_result(connection: Connection, response: str) -> Order:
     """读取历史成功记录或已提交的最终拒绝。"""
     result = ORDER_RESULT.validate_json(response)
     if isinstance(result, OrderRejection):
@@ -41,7 +41,7 @@ def same_request(payload: str, request: OrderInput) -> bool:
     return saved == request
 
 
-def retry_order(connection: sqlite3.Connection, request: OrderInput) -> Order | None:
+def retry_order(connection: Connection, request: OrderInput) -> Order | None:
     """已处理请求先校验内容，再读取最终拒绝或当前、归档订单。"""
     rows = read_rows(connection, "SELECT payload,response FROM requests WHERE id=?", (request.request_id,))
     if not rows:
@@ -51,7 +51,7 @@ def retry_order(connection: sqlite3.Connection, request: OrderInput) -> Order | 
     return saved_result(connection, rows[0][1])
 
 
-def reject_order(connection: sqlite3.Connection, request: OrderInput, rejection: OrderRejection) -> Order | None:
+def reject_order(connection: Connection, request: OrderInput, rejection: OrderRejection) -> Order | None:
     """在受理使用的同一写事务锁下确定结果；调用方提交后再抛出拒绝。"""
     saved = retry_order(connection, request)
     if saved is not None:
@@ -63,7 +63,7 @@ def reject_order(connection: sqlite3.Connection, request: OrderInput, rejection:
     return None
 
 
-def latest_order(connection: sqlite3.Connection, saved: Order) -> Order:
+def latest_order(connection: Connection, saved: Order) -> Order:
     """从当前或归档轮次提取单笔最新委托，避免解析其他轮次的完整账本。"""
     rows = read_rows(
         connection,
@@ -75,7 +75,7 @@ def latest_order(connection: sqlite3.Connection, saved: Order) -> Order:
     return Order.model_validate_json(rows[0][0]) if rows else saved
 
 
-def order_receipt(connection: sqlite3.Connection, request_id: str) -> Order | None:
+def order_receipt(connection: Connection, request_id: str) -> Order | None:
     """按原请求编号读取已受理委托，排除共享幂等表中的其他操作。"""
     rows = read_rows(connection, "SELECT payload,response FROM requests WHERE id=?", (request_id,))
     if not rows:

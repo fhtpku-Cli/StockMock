@@ -7,7 +7,17 @@ from app.accounting import ACTIVE, EntryContext, available, entry, money
 from app.api_models import ConvertInput, ResetInput, RoundResult
 from app.engine import Engine
 from app.models import DomainError, State
+from app.sql import Connection
 from app.storage import read_rows
+
+
+def _already_converted(connection: Connection, request_id: str, payload: str) -> bool:
+    rows = read_rows(connection, "SELECT payload FROM requests WHERE id=?", (request_id,))
+    if rows:
+        if rows[0][0] != payload:
+            raise DomainError("idempotency_conflict", "请求编号已用于其他操作")
+        return True
+    return False
 
 
 def convert(engine: Engine, request: ConvertInput, now: datetime) -> None:
@@ -15,25 +25,25 @@ def convert(engine: Engine, request: ConvertInput, now: datetime) -> None:
     payload = "convert:" + request.model_dump_json(
         exclude={"expected_round_id"} if request.expected_round_id is None else set()
     )
-    with engine.store.transaction() as connection:
-        rows = read_rows(connection, "SELECT payload FROM requests WHERE id=?", (request.request_id,))
-        if rows:
-            if rows[0][0] != payload:
-                raise DomainError("idempotency_conflict", "请求编号已用于其他操作")
-            return
+
+    def pending_round(connection: Connection) -> str | None:
+        if _already_converted(connection, request.request_id, payload):
+            return None
         round_id = engine.store.load(connection).id
         if request.expected_round_id is not None and request.expected_round_id != round_id:
             raise DomainError("round_changed", "练习轮次已变化，请刷新后重新操作")
+        return round_id
+
+    round_id = engine.store.snapshot(pending_round)
+    if round_id is None:
+        return
     rates = engine.provider.fx_rates()
     rate = next((r for r in rates if r.currency == request.currency), None)
     if rate is None or now - rate.market_time > timedelta(days=5) or rate.market_time > now:
         raise DomainError("fx_unavailable", "参考汇率不可用或过期")
-    with engine.store.transaction() as connection:
-        rows = read_rows(connection, "SELECT payload FROM requests WHERE id=?", (request.request_id,))
-        if rows:
-            row = rows[0]
-            if row[0] != payload:
-                raise DomainError("idempotency_conflict", "请求编号已用于其他操作")
+
+    def exchange(connection: Connection) -> None:
+        if _already_converted(connection, request.request_id, payload):
             return
         state = engine.store.load(connection)
         if state.id != round_id:
@@ -49,11 +59,14 @@ def convert(engine: Engine, request: ConvertInput, now: datetime) -> None:
         engine.store.save(connection, state)
         _ = connection.execute("INSERT INTO requests VALUES(?,?,?)", (request.request_id, payload, "{}"))
 
+    engine.store.atomic(exchange)
+
 
 def reset(engine: Engine, request: ResetInput, now: datetime) -> RoundResult:
     """归档旧轮次并在无活动订单时重开练习。"""
     payload = "reset:" + request.model_dump_json()
-    with engine.store.transaction() as connection:
+
+    def start_round(connection: Connection) -> RoundResult:
         rows = read_rows(connection, "SELECT payload,response FROM requests WHERE id=?", (request.request_id,))
         if rows:
             row = rows[0]
@@ -72,3 +85,5 @@ def reset(engine: Engine, request: ResetInput, now: datetime) -> RoundResult:
             (request.request_id, payload, result.model_dump_json()),
         )
         return result
+
+    return engine.store.atomic(start_round)

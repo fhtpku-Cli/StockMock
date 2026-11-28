@@ -14,6 +14,7 @@ from app.instrument_rules import InstrumentRule
 from app.marketdata import Bar, FxRate, MarketDataClient, MarketDataError, Quote
 from app.marketdata_reference import QuoteReference
 from app.models import DomainError, Instrument
+from app.sql import Connection
 from app.storage import Store, read_rows
 
 
@@ -27,8 +28,9 @@ class ActivatedRegistry:
         self.catalog = catalog
         self.lock = Lock()
         self.pending: dict[str, Future[Instrument]] = {}
-        with store.transaction() as connection:
-            rows = read_rows(connection, "SELECT data FROM activated_instruments ORDER BY symbol")
+        rows = store.snapshot(
+            lambda connection: read_rows(connection, "SELECT data FROM activated_instruments ORDER BY symbol")
+        )
         self.rules = tuple(validate_rule(InstrumentRule.model_validate_json(row[0])) for row in rows)
 
     def resolve(self, symbol: str) -> InstrumentRule:
@@ -75,13 +77,16 @@ class ActivatedRegistry:
         rule = validate_rule(verify_candidate(item, discovery))
         if rule.symbol != symbol or not rule.tradable or rule.market == "HK":
             raise DomainError("observation_only", "该证券暂不支持模拟交易")
-        with self.store.transaction() as connection:
+
+        def save_rule(connection: Connection) -> InstrumentRule:
             _ = connection.execute(
                 "INSERT INTO activated_instruments VALUES(?,?) ON CONFLICT(symbol) DO NOTHING",
                 (rule.symbol, rule.model_dump_json()),
             )
             rows = read_rows(connection, "SELECT data FROM activated_instruments WHERE symbol=?", (symbol,))
-            rule = validate_rule(InstrumentRule.model_validate_json(rows[0][0]))
+            return validate_rule(InstrumentRule.model_validate_json(rows[0][0]))
+
+        rule = self.store.atomic(save_rule)
         with self.lock:
             self.rules = (*self.rules, rule)
         return from_rule(rule)

@@ -11,18 +11,22 @@ from app.catalog import instrument
 from app.engine import Engine
 from app.models import DomainError, Lot, State
 from app.personal_models import Adjustment, AdjustmentInput, PaymentInput
+from app.sql import Connection
 from app.storage import Store, read_rows
 
 
 def records(store: Store, round_id: str) -> list[Adjustment]:
     """读取指定轮次的人工调整审计，不修改归档。"""
-    with store.transaction() as connection:
+
+    def read_records(connection: Connection) -> list[Adjustment]:
         return [
             Adjustment.model_validate_json(row[0])
             for row in read_rows(
                 connection, "SELECT data FROM adjustments WHERE round_id=? ORDER BY rowid", (round_id,)
             )
         ]
+
+    return store.snapshot(read_records)
 
 
 def validate_action(engine: Engine, state: State, request: AdjustmentInput, now: datetime) -> list[Lot]:
@@ -51,7 +55,8 @@ def validate_action(engine: Engine, state: State, request: AdjustmentInput, now:
 def apply_action(engine: Engine, request: AdjustmentInput, now: datetime) -> Adjustment:
     """幂等登记股息或整数拆并股；历史成交价格永不重写。"""
     payload = "adjustment:" + request.model_dump_json()
-    with engine.store.transaction() as connection:
+
+    def save_action(connection: Connection) -> Adjustment:
         prior = read_rows(connection, "SELECT payload,response FROM requests WHERE id=?", (request.request_id,))
         if prior:
             if prior[0][0] != payload:
@@ -129,6 +134,8 @@ def apply_action(engine: Engine, request: AdjustmentInput, now: datetime) -> Adj
         )
         return action
 
+    return engine.store.atomic(save_action)
+
 
 def changes(state: State, request: AdjustmentInput, lots: list[Lot], now: datetime) -> tuple[int, Decimal, Decimal]:
     """计算税前股息或整股拆并股，成本和解锁条件不凭空改变。"""
@@ -173,7 +180,8 @@ def split_shares(state: State, request: AdjustmentInput, lots: list[Lot], now: d
 def receive_dividend(engine: Engine, action_id: str, request: PaymentInput, now: datetime) -> Adjustment:
     """本人确认到账后，将应收转为现金；重试不重复入账。"""
     payload = "payment:" + action_id + ":" + request.model_dump_json()
-    with engine.store.transaction() as connection:
+
+    def save_payment(connection: Connection) -> Adjustment:
         prior = read_rows(connection, "SELECT payload,response FROM requests WHERE id=?", (request.request_id,))
         if prior:
             if prior[0][0] != payload:
@@ -200,3 +208,5 @@ def receive_dividend(engine: Engine, action_id: str, request: PaymentInput, now:
             "INSERT INTO requests VALUES(?,?,?)", (request.request_id, payload, result.model_dump_json())
         )
         return result
+
+    return engine.store.atomic(save_payment)

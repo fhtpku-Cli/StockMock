@@ -24,6 +24,7 @@ from app.models import (
     Instrument,
 )
 from app.order_rules import tick_size
+from app.sql import Connection
 from app.storage import read_rows
 from app.views import CLOSE_BUFFER, Change, bar_complete, quote_change
 
@@ -68,8 +69,9 @@ def _local_instrument(symbol: str, engine: Engine) -> Instrument | ObservationIn
     item = _catalog_instrument(symbol, engine)
     if item is not None:
         return item
-    with engine.store.transaction() as connection:
-        rows = read_rows(connection, "SELECT data FROM observations WHERE symbol=?", (symbol,))
+    rows = engine.store.snapshot(
+        lambda connection: read_rows(connection, "SELECT data FROM observations WHERE symbol=?", (symbol,))
+    )
     if rows:
         return ObservationInstrument.model_validate_json(rows[0][0])
     raise DomainError("unknown_instrument", "本地不存在该证券", 404)
@@ -94,7 +96,7 @@ def _register_instruments(app: FastAPI, engine: Engine, auth: Auth, discovery: D
 
 def register(app: FastAPI, engine: Engine, auth: Auth, display: RuleProvider | None = None) -> None:
     """注册本模块的个人账户 HTTP 接口。"""
-    discovery = Discovery()
+    discovery = Discovery(display.client.source if display is not None else None)
 
     def lookup(symbol: str) -> Instrument | ObservationInstrument:
         return _catalog_instrument(symbol, engine) or discovery.lookup(symbol, engine.store)
@@ -154,18 +156,24 @@ def register(app: FastAPI, engine: Engine, auth: Auth, display: RuleProvider | N
     @app.post("/api/watchlist", dependencies=[Depends(auth.require)])
     def add_watch(body: SymbolInput) -> Ok:
         item = lookup(body.symbol)
-        with engine.store.transaction() as connection:
+
+        def add_symbol(connection: Connection) -> None:
             state = engine.store.load(connection)
             persist_observation(connection, item)
             if item.symbol not in state.watchlist:
                 state.watchlist.append(item.symbol)
             engine.store.save(connection, state)
+
+        engine.store.atomic(add_symbol)
         return Ok()
 
     @app.delete("/api/watchlist/{symbol}", dependencies=[Depends(auth.require)])
     def remove_watch(symbol: str) -> Ok:
-        with engine.store.transaction() as connection:
+
+        def remove_symbol(connection: Connection) -> None:
             state = engine.store.load(connection)
             state.watchlist[:] = [s for s in state.watchlist if s != symbol]
             engine.store.save(connection, state)
+
+        engine.store.atomic(remove_symbol)
         return Ok()

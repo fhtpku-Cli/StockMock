@@ -1,9 +1,9 @@
 """在旧账本之外增量创建计划表，重复启动无需重写账本。"""
 
-import sqlite3
+from app.sql import Connection
 
 
-def initialize(connection: sqlite3.Connection) -> None:
+def initialize(connection: Connection) -> None:
     """复用现有启动事务，旧 JSON 字段由模型默认值兼容。"""
     statements = (
         """CREATE TABLE IF NOT EXISTS review_conclusions(

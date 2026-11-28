@@ -9,6 +9,7 @@ from app.plan_reviews import context_reviews
 from app.review_core_models import Conclusion, ConclusionInput, SubjectType
 from app.review_models import ConclusionResult, ReviewDetail
 from app.review_repository import ReviewContext, load_context
+from app.sql import Connection
 from app.storage import Store, read_rows
 
 
@@ -46,7 +47,8 @@ def detail(
 
 def save_conclusion(store: Store, subject: tuple[SubjectType, str], body: ConclusionInput) -> ConclusionResult:
     """先处理已成功请求，再检查首次提交的轮次与事实。"""
-    with store.transaction() as connection:
+
+    def write_conclusion(connection: Connection) -> ConclusionResult:
         now = datetime.now(UTC)
         rows = read_rows(connection, "SELECT payload,data FROM review_conclusions WHERE id=?", (str(body.request_id),))
         if rows:
@@ -90,3 +92,5 @@ def save_conclusion(store: Store, subject: tuple[SubjectType, str], body: Conclu
         return ConclusionResult(
             conclusion=conclusion, round_id=saved.round_id, read_only=saved.read_only, review=saved.review
         )
+
+    return store.atomic(write_conclusion)
