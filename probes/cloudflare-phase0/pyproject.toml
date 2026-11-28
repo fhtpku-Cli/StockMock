@@ -1,0 +1,5 @@
+[project]
+name = "stockmock-cloudflare-phase0"
+version = "0.0.1"
+requires-python = ">=3.14"
+dependencies = ["fastapi>=0.115", "anyio>=4", "pydantic>=2", "workers-runtime-sdk", "tzdata"]

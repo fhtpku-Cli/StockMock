@@ -1,0 +1,34 @@
+# Cloudflare 第 0 阶段免费版验证
+
+2026-11-29，在独立分支 `codex/cloudflare-phase0` 上完成。本人授权在自己的 Cloudflare 账号部署临时资源，先用免费版。本轮沿用此前确认的 Free 套餐，未办理订阅或升级。此次凭据可部署 Worker、读取运行指标，订阅查询接口返回 403，未独立复核账单。正式服务继续在 Mac 上运行。
+
+**结论：停在第 0 阶段。** 核心交易代码能在云端完成一笔合成成交。最终入口 Worker 的平台内存读数已到 **101,995,667 字节（102.00 MB，97.27 MiB）**。按详案写的十进制 100 MB 上限，不能进入第 1 阶段。支付升级目前没有解决这一缺口的实测依据。建议保留本机服务，如果继续探索，下一次只比较精简 Python 入口与现有入口的内存，沿用同一组合成交易与阈值。
+
+## 云端实测
+
+| 项目 | 实际观察 |
+| --- | --- |
+| Python 应用入口 | 发布 FastAPI、Pydantic 和 AnyIO，在受保护的 HTTP 路由实际返回 Pydantic 模型。部署包压缩后约 2.48 MiB。 |
+| SQLite 事务 | 在 SQLite 型 Durable Object 中，从 Python 调用 `transactionSync` 提交并读回原值。分别在插入后主动抛错、在第二条插入触发唯一冲突，只保留应提交的一条记录。 |
+| 时钟与时区 | UTC 时间、UUID v4、日志调用及跨网络等待的单调时间均可用。基础 Python 运行时找不到三个市场的时区；加入 `tzdata` 后，上海和香港冬夏 UTC+8，纽约冬季 UTC−5、夏季 UTC−4。 |
+| 行情读取 | 选用异步预取。在一个云端请求内读取八个固定公开端点，八项均返回 HTTP 200 且命中各自预期的内容特征。应用级行情缓存及失败处理留给后续阶段。 |
+| 美股日线 | 通过私有服务绑定调用独立的 QuickJS/Wasm Worker。本机使用仓库原有的 QuickJS 解码实现。最终版本对 20 只公开样本逐只核对 SDK、原始日线与近 252 条解码结果的字节摘要，20/20 全部相同。原始行情及供应商 SDK 均未入库。 |
+| 闹钟异常 | 第一次闹钟写入事件，先设定 45 秒后的新闹钟，再抛出未捕获异常。观测到两次执行相隔 45,001 毫秒，随后无待执行闹钟。这次没有观察到单独的额外重试。 |
+| 完整交易处理 | 10,548 字节的合成轮次、200 条合成目录，买入 100 股后有一笔持仓、两条资金流水。现金 998,999.50，快照总资产 999,999.50，成交、费用、完整快照与后台心跳断言均通过。 |
+| 性能与内存 | 两个有完整平台跟踪的成功样本中，DO 处理 CPU 分别为 43、32 毫秒，经过时间分别为 66、58 毫秒。对应入口请求经过 84、73 毫秒。这两次 DO 处理均低于 CPU 5 秒和经过时间 30 秒。入口版本的内存读数已超过 100 MB。 |
+
+## 如何理解这些数字
+
+撮合样本调用当前仓库的 `Worker.tick`、`Engine.process`、记账、估值、每日快照与心跳代码。时钟、证券目录、交易日窗口和价格按已知输入构造，SQLite 存储使用云端 DO。为测单次处理，样本把同步部分包在一次事务里。真实行情耗时单独测试；异常重启后的逐笔重放、长时间无人值守、完整应用迁移与正式切换都留待后续。
+
+内存来自 Cloudflare GraphQL 中最终 Python 入口版本的 `max.memoryUsageBytes`，上述读数覆盖当时已入表的 34 次请求。该值是平台观测到的最大值。合成交易所在 DO 的 Python/Wasm 线性内存从 45,350,912 字节升至 54,460,416 字节；查询时 DO 周期内存表尚未返回该测试的整实例数据。入口与 DO 是不同实例，不能相加，也不能用 Wasm 线性内存代替整个实例的峰值。免费入口的 CPU 和 DO 的 CPU 使用不同限额，成功调用不代表已证明全天持续运行。详见 [Workers 指标](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/) 与 [Durable Objects 限额](https://developers.cloudflare.com/durable-objects/platform/limits/)。
+
+## 清理和复现
+
+运行前账号有 4 个 Worker、0 个 DO 命名空间。本轮创建 Python 入口、仅通过服务绑定访问的 JS 解码器和 1 个 SQLite 型 DO 命名空间。清理后重新读取资源列表，恢复为 4 个 Worker、0 个 DO 命名空间，两个临时 Worker 均已消失。全程只用了合成业务数据和公开行情样本。分支仅含探测程序和文档。
+
+探测程序位于 [probes/cloudflare-phase0](../probes/cloudflare-phase0/)。在隔离目录复现时，用 Python 3.12 或以上运行 `build_tick.py`，从当前仓库提取实际业务代码；运行 `prepare_config.py` 生成本轮独立资源名及本地请求凭据。在 `decoder/` 运行 `npm ci`，将 `node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm` 复制为 `quickjs.wasm`，先用 `wrangler deploy -c wrangler.local.json` 发布解码器。然后回到探测目录，用 uv 0.13.4 或以上运行 `uvx --from workers-py==1.17.9 pywrangler deploy` 发布 Python 入口。
+
+入口均需使用本地 `.env.probe-key` 作为 Bearer 凭据发送 POST。先检查 `/framework`、`/transactions`、`/runtime`、`/sources`；用 `/arm` 触发闹钟，并用 `/events` 读回；每次性能测量先调 `/prepare` 再调 `/tick`。比对脚本 `check_daily.py` 在项目后端 Python 环境下运行，使用 `PYTHONPATH` 指向仓库的 `backend`，从本地环境读取 `PROBE_URL` 和 `PROBE_CREDENTIAL`，唯一必填的位置参数是本地结果文件路径。结束后仅删除本轮生成的两个 Worker，并回读 Workers 及 DO 命名空间列表。
+
+本次云端原始回执、脱敏的执行计时和清理前后列表保存在本工作区私有目录 `.omo/phase0/`。正式账本、访问凭据和完整账号清单均不随分支交付。
