@@ -75,7 +75,7 @@ def create_app(
         runtime=runtime,
         secure=os.getenv("PAPER_SECURE_COOKIE") == "1",
     )
-    worker = Worker(engine, runtime)
+    worker = Worker(engine) if runtime is None else Worker(engine, runtime)
     plan_worker = PlanWorker(engine, runtime)
 
     @asynccontextmanager
