@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import sqlite3
 from datetime import UTC, date, datetime, timedelta
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, final
@@ -18,14 +17,15 @@ from app.marketdata import MarketDataError
 from app.matching import validate_batch
 from app.models import DomainError, Gap, GapMarket, WorkerView
 from app.snapshots import capture
+from app.sql import Connection, OperationalError
 from app.storage import Store, read_rows
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
-    from exchange_calendars import ExchangeCalendar, Timestamp
-
+    from app.calendar_table import ExchangeCalendar, Timestamp
     from app.engine import Engine
+    from app.runtime_store import RuntimeStore
 
 Market = Literal["CN", "HK", "US"]
 MARKETS: Final[tuple[Market, ...]] = ("CN", "HK", "US")
@@ -49,8 +49,12 @@ def _session_periods(
     closing = cal.session_close(session).to_pydatetime() - (timedelta(minutes=3) if market == "CN" else timedelta(0))
     if market not in {"CN", "HK"}:
         return ((opening, closing),)
-    break_start = cal.session_break_start(session).to_pydatetime()
-    break_end = cal.session_break_end(session).to_pydatetime()
+    start, end = cal.session_break_start(session), cal.session_break_end(session)
+    if start is None and end is None:
+        return ((opening, closing),)
+    if start is None or end is None:
+        raise ValueError("invalid_calendar_break")
+    break_start, break_end = start.to_pydatetime(), end.to_pydatetime()
     missing_start, missing_end = break_start.isoformat() == "NaT", break_end.isoformat() == "NaT"
     if missing_start and missing_end:
         return ((opening, closing),)
@@ -118,7 +122,8 @@ def gap_markets(started_at: datetime, ended_at: datetime) -> list[GapMarket]:
 def record_success(store: Store, now: datetime) -> None:
     """在独立写事务内原子完成 gap 判定、心跳推进和 30 天清理。"""
     now = _utc(now)
-    with store.transaction() as connection:
+
+    def write_heartbeat(connection: Connection) -> None:
         previous_rows = read_rows(connection, "SELECT last_success FROM worker_heartbeat WHERE id=1")
         if previous_rows:
             previous = _utc(datetime.fromisoformat(previous_rows[0][0]))
@@ -144,18 +149,21 @@ def record_success(store: Store, now: datetime) -> None:
         )
         _ = connection.execute("DELETE FROM worker_gaps WHERE ended_at<?", (_iso(now - GAP_RETENTION),))
 
+    store.atomic(write_heartbeat)
+
 
 def gap_summary(store: Store, now: datetime) -> tuple[int, list[Gap]]:
     """读取最近七天的全部计数和按结束时间倒序的前五条。"""
     now = _utc(now)
     cutoff = _iso(now - timedelta(days=7))
-    with store.read_transaction() as connection:
-        rows = read_rows(
+    rows = store.snapshot(
+        lambda connection: read_rows(
             connection,
             """SELECT started_at,ended_at,markets FROM worker_gaps
             WHERE ended_at>=? AND ended_at<=? ORDER BY ended_at DESC""",
             (cutoff, _iso(now)),
         )
+    )
     gaps = [
         Gap(
             started_at=datetime.fromisoformat(row[0]),
@@ -175,29 +183,36 @@ def gap_summary(store: Store, now: datetime) -> tuple[int, list[Gap]]:
 class Worker:
     """独立于浏览器的行情处理循环。"""
 
-    def __init__(self, engine: Engine) -> None:
+    def __init__(
+        self, engine: Engine, runtime: RuntimeStore | None = None, *, clock: Callable[[], datetime] | None = None
+    ) -> None:
         """保存依赖并初始化本实例的状态。"""
         self.engine = engine
+        self.clock = clock or (lambda: datetime.now(UTC))
+        self._capture: Callable[[], None] = (
+            (lambda: capture(engine)) if clock is None else (lambda: capture(engine, clock=clock))
+        )
+        self.runtime = runtime
         self.view = WorkerView()
         self.failed_since: dict[str, datetime] = {}
         self.failures: Mapping[str, datetime] = MappingProxyType({})
         self.last_tick: datetime | None = None
+        if runtime is not None:
+            saved = runtime.trade()
+            self.failed_since = saved.failed_since
+            self.failures = MappingProxyType(saved.failed_since.copy())
+            self.last_tick = saved.last_tick
 
     def tick(self) -> None:
         """读取活动订单并处理行情或数据超时。"""
-        now = datetime.now(UTC)
+        now = self.clock()
         if self.last_tick is None or now - self.last_tick > timedelta(minutes=5) or now < self.last_tick:
             self.failed_since.clear()
         self.last_tick = now
         failures: list[str] = []
-        try:
-            symbols = {o.symbol for o in self.engine.store.read().orders if o.status in ACTIVE}
-        except (DomainError, sqlite3.OperationalError) as error:
-            self.view = WorkerView(last_run=now, status="账户暂不可读，下轮重试")
-            self.failures = MappingProxyType(self.failed_since.copy())
-            logging.getLogger(__name__).warning("账户读取失败 type=%s", type(error).__name__)
+        symbols = self._active_symbols(now)
+        if symbols is None:
             return
-        self.failed_since = {symbol: since for symbol, since in self.failed_since.items() if symbol in symbols}
         processing_failed = False
         for symbol in symbols:
             samples = ()
@@ -215,8 +230,10 @@ class Worker:
                 _ = self.failed_since.setdefault(symbol, now)
                 failures.append(type(error).__name__)
                 logging.getLogger(__name__).warning("行情获取意外失败 symbol=%s type=%s", symbol, type(error).__name__)
+            if self.runtime is not None:
+                self.runtime.save_trade(now, self.failed_since)
             try:
-                completed = datetime.now(UTC)
+                completed = self.clock()
                 failed_at = self.failed_since.get(symbol)
                 self.engine.process(
                     symbol,
@@ -224,21 +241,34 @@ class Worker:
                     completed,
                     allow_timeout=failed_at is None or completed - failed_at >= timedelta(minutes=20),
                 )
-            except (DomainError, sqlite3.OperationalError) as error:
+            except (DomainError, OperationalError) as error:
                 processing_failed = True
                 failures.append(type(error).__name__)
                 logging.getLogger(__name__).warning("订单处理失败 symbol=%s type=%s", symbol, type(error).__name__)
         try:
-            capture(self.engine)
-        except (DomainError, sqlite3.OperationalError) as error:
+            self._capture()
+        except (DomainError, OperationalError) as error:
             processing_failed = True
             failures.append(type(error).__name__)
             logging.getLogger(__name__).warning("资产观察失败 type=%s", type(error).__name__)
-        completed = datetime.now(UTC)
+        completed = self.clock()
         self.view = WorkerView(last_run=completed, status="行情异常，按截止规则处理" if failures else "running")
         self.failures = MappingProxyType(self.failed_since.copy())
         if not processing_failed:
             self._record_success(completed)
+
+    def _active_symbols(self, now: datetime) -> set[str] | None:
+        try:
+            symbols = {o.symbol for o in self.engine.store.read().orders if o.status in ACTIVE}
+        except (DomainError, OperationalError) as error:
+            self.view = WorkerView(last_run=now, status="账户暂不可读，下轮重试")
+            self.failures = MappingProxyType(self.failed_since.copy())
+            logging.getLogger(__name__).warning("账户读取失败 type=%s", type(error).__name__)
+            return None
+        self.failed_since = {symbol: since for symbol, since in self.failed_since.items() if symbol in symbols}
+        if self.runtime is not None:
+            self.runtime.save_trade(now, self.failed_since)
+        return symbols
 
     def _record_success(self, now: datetime) -> None:
         """心跳故障与交易结果隔离，日志不携带数据库或供应商敏感内容。"""
@@ -253,6 +283,6 @@ class Worker:
             try:
                 await anyio.to_thread.run_sync(self.tick)
             except Exception as error:  # noqa: BLE001
-                self.view = WorkerView(last_run=datetime.now(UTC), status="交易处理暂不可用，下轮重试")
+                self.view = WorkerView(last_run=self.clock(), status="交易处理暂不可用，下轮重试")
                 logging.getLogger(__name__).warning("交易处理下轮重试 type=%s", type(error).__name__)
             await anyio.sleep(60)

@@ -117,7 +117,7 @@ def candidate_rule(item: ObservationInstrument) -> InstrumentRule:
 def verify_candidate(item: ObservationInstrument, client: MarketDataClient) -> InstrumentRule:
     """重新确认身份、90 天上市存在证据及报价/完整分钟/日线，失败不开放。"""
     _ = candidate_rule(item)
-    sources = AdmissionSources()
+    sources = AdmissionSources(client.source)
     query = item.symbol.split(".")[0] if item.market == "CN" else item.symbol
     current = next((row for row in sources.search(query) if row.symbol == item.symbol), None)
     if current is None or (current.provider_code, current.market, current.currency, current.kind) != (

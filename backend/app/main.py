@@ -18,6 +18,7 @@ from app.asset_routes import register as register_asset_routes
 from app.auth import Auth
 from app.auth_routes import register as register_auth_routes
 from app.catalog import instrument
+from app.discovery import Discovery
 from app.engine import Engine
 from app.market_routes import register as register_market_routes
 from app.marketdata import MarketDataClient, MarketDataError
@@ -29,6 +30,7 @@ from app.plan_routes import register as register_plan_routes
 from app.plan_worker import PlanWorker
 from app.record_routes import register as register_record_routes
 from app.review_routes import register as register_review_routes
+from app.runtime_store import RuntimeStore
 from app.security import AccessConfig
 from app.security import register as register_security
 from app.storage import Store
@@ -62,6 +64,7 @@ def create_app(
     *,
     run_worker: bool = True,
     display: RuleProvider | None = None,
+    runtime: RuntimeStore | None = None,
 ) -> FastAPI:
     """创建个人应用；测试通过构造依赖隔离外部行情，展示读取源显式传入。"""
     if engine is None:
@@ -69,10 +72,11 @@ def create_app(
         display = display if display is not None else configured
     auth = Auth(
         password if password is not None else os.getenv("PAPER_PASSWORD", ""),
+        runtime=runtime,
         secure=os.getenv("PAPER_SECURE_COOKIE") == "1",
     )
-    worker = Worker(engine)
-    plan_worker = PlanWorker(engine)
+    worker = Worker(engine, runtime)
+    plan_worker = PlanWorker(engine, runtime)
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncGenerator[None]:
@@ -113,7 +117,7 @@ def create_app(
 
     register_auth_routes(app, auth)
     register_market_routes(app, engine, auth, display)
-    register_admission_routes(app, engine, auth)
+    register_admission_routes(app, engine, auth, Discovery(display.client.source) if display is not None else None)
     register_trading_routes(app, engine, auth, worker, cache)
     register_record_routes(app, engine, auth)
     register_asset_routes(app, engine, auth, worker, plan_worker, cache=cache, display=display)

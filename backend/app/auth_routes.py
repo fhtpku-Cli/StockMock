@@ -31,6 +31,6 @@ def register(app: FastAPI, auth: Auth) -> None:
 
     @app.post("/api/auth/logout")
     def logout(request: Request, response: Response) -> Ok:
-        _ = auth.sessions.pop(request.cookies.get("paper_session", ""), None)
+        auth.logout(request)
         response.delete_cookie("paper_session")
         return Ok()

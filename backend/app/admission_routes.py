@@ -22,9 +22,9 @@ _ADMISSION_REASONS: Final = {
 }
 
 
-def register(app: FastAPI, engine: Engine, auth: Auth) -> None:
+def register(app: FastAPI, engine: Engine, auth: Auth, discovery: Discovery | None = None) -> None:
     """暂停和港股限制在核验前生效，成功返回完整交易参数。"""
-    discovery = Discovery()
+    lookup = discovery or Discovery()
 
     @app.post("/api/instruments/{symbol}/enable", dependencies=[Depends(auth.require)])
     def enable(symbol: str) -> Instrument:
@@ -37,7 +37,7 @@ def register(app: FastAPI, engine: Engine, auth: Auth) -> None:
                 raise DomainError("observation_only", existing.restriction)
             return existing
         try:
-            return engine.registry.enable(symbol, discovery)
+            return engine.registry.enable(symbol, lookup)
         except MarketDataError as error:
             reason = _ADMISSION_REASONS.get(error.code)
             if reason is None:

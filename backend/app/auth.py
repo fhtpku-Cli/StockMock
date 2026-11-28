@@ -1,13 +1,14 @@
-"""个人密码登录；会话仅保存在内存，重启后重新登录。"""
+"""个人密码登录；支持本机内存或云端持久会话。"""
 
 import hmac
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Final, final
 
 from fastapi import Request
 
 from app.models import DomainError, Model
+from app.runtime_store import LOGIN_WINDOW, SESSION_LIFETIME, RuntimeStore
 
 MIN_PASSWORD_LENGTH: Final = 12
 MAX_LOGIN_ATTEMPTS: Final = 10
@@ -30,10 +31,11 @@ class SessionView(Model):
 class Auth:
     """会话登记表随登录、退出和到期而变更。"""
 
-    def __init__(self, password: str, *, secure: bool = False) -> None:
+    def __init__(self, password: str, *, secure: bool = False, runtime: RuntimeStore | None = None) -> None:
         """保存依赖并初始化本实例的状态。"""
         self.password = password
         self.secure = secure
+        self.runtime = runtime
         self.sessions: dict[str, datetime] = {}
         self.failures: dict[str, list[datetime]] = {}
 
@@ -44,6 +46,8 @@ class Auth:
     def valid(self, request: Request) -> bool:
         """核验会话令牌及其到期时间。"""
         token = request.cookies.get("paper_session", "")
+        if self.runtime is not None:
+            return bool(token) and self.runtime.valid(token, datetime.now(UTC))
         expiry = self.sessions.get(token)
         return expiry is not None and expiry > datetime.now(UTC)
 
@@ -62,7 +66,9 @@ class Auth:
             )
         now = datetime.now(UTC)
         host = request.client.host if request.client else "unknown"
-        attempts = [at for at in self.failures.get(host, []) if at > now - timedelta(minutes=5)]
+        if self.runtime is not None:
+            return self._persistent_login(self.runtime, host, password, now)
+        attempts = [at for at in self.failures.get(host, []) if at > now - LOGIN_WINDOW]
         self.failures[host] = attempts
         if len(attempts) >= MAX_LOGIN_ATTEMPTS:
             raise DomainError("login_rate_limited", "登录尝试过多，请五分钟后重试", 429)
@@ -72,5 +78,22 @@ class Auth:
         _ = self.failures.pop(host, None)
         self.sessions = {token: expiry for token, expiry in self.sessions.items() if expiry > now}
         token = secrets.token_urlsafe(32)
-        self.sessions[token] = now + timedelta(hours=12)
+        self.sessions[token] = now + SESSION_LIFETIME
         return token
+
+    def _persistent_login(self, runtime: RuntimeStore, host: str, password: str, now: datetime) -> str:
+        token = secrets.token_urlsafe(32) if hmac.compare_digest(password.encode(), self.password.encode()) else None
+        result = runtime.login(host, now, MAX_LOGIN_ATTEMPTS, token)
+        if result == "limited":
+            raise DomainError("login_rate_limited", "登录尝试过多，请五分钟后重试", 429)
+        if token is None:
+            raise DomainError("invalid_password", "密码不正确", 401)
+        return token
+
+    def logout(self, request: Request) -> None:
+        """撤销当前请求携带的会话。"""
+        token = request.cookies.get("paper_session", "")
+        if self.runtime is not None:
+            self.runtime.revoke(token)
+        else:
+            _ = self.sessions.pop(token, None)
