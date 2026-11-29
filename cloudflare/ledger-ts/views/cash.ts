@@ -1,21 +1,8 @@
 import Decimal from "decimal.js";
 import { DomainError } from "../errors";
 
-export type Currency = "CNY" | "USD" | "HKD";
-export interface Entry {
-  id: string;
-  kind: string;
-  currency: Currency;
-  amount: string;
-  created_at: string;
-  order_id: string | null;
-  note: string;
-}
-export interface CashState {
-  id: string;
-  cash: Record<Currency, string>;
-  ledger: Entry[];
-}
+import type { Currency, Entry, LedgerState } from "../state";
+export type CashState = Pick<LedgerState,"id"|"cash"|"ledger">;
 export interface LedgerQuery {
   offset: number;
   limit: number;
@@ -51,7 +38,7 @@ export function ledgerPage(state: CashState, query: LedgerQuery) {
 }
 
 // Python Decimal 的加减结果保留输入中最大的小数位数，供旧账本及 CSV 精确展示。
-function total(values: string[]): string {
+export function total(values: string[]): string {
   let value = new Decimal(0), scale = 0;
   for (const input of values) {
     const [digits, exponent = "0"] = input.toLowerCase().split("e");
@@ -62,7 +49,7 @@ function total(values: string[]): string {
 }
 
 function net(rows: Entry[]): string { return total(rows.map(row => row.amount)); }
-function negative(value: string): string {
+export function negative(value: string): string {
   return value.startsWith("-") ? value.slice(1) : new Decimal(value).isZero() ? value : "-" + value;
 }
 function inflow(rows: Entry[]): string { return net(rows.filter(row => new Decimal(row.amount).gt(0))); }
