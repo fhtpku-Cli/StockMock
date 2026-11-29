@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, final
 
 import pytest
@@ -17,6 +18,7 @@ from tests.test_marketdata_reference import quote_raw
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
+    from datetime import tzinfo
 
 
 @final
@@ -47,6 +49,12 @@ class Transport:
 def test_cloud_concurrent_cache_boundaries_and_error_lifetime(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [0.0]
     monkeypatch.setattr("app.marketdata_cloud.monotonic", lambda: clock[0])
+    wall_clock = [datetime(2026, 11, 3, 7, tzinfo=UTC)]
+
+    def acquired(zone: tzinfo) -> datetime:
+        return wall_clock[0].astimezone(zone)
+
+    monkeypatch.setattr("app.marketdata_cloud.datetime", SimpleNamespace(now=acquired))
     transport = Transport()
     source = CloudMarketSource(transport.fetch, transport.decode)
     client = MarketDataClient(source)
@@ -68,9 +76,13 @@ def test_cloud_concurrent_cache_boundaries_and_error_lifetime(monkeypatch: pytes
         assert '"ABC"' in transport.scripts[0]
         assert "this.xh5_S_KLC_D" not in transport.scripts[0]
         boundary = results[0][0].retrieved_at + timedelta(microseconds=1)
-        fresh = await source.prepare(lambda: client.history("AAPL", retrieved_not_before=boundary))
-        assert fresh[0].retrieved_at >= boundary
+        early = await source.prepare(lambda: client.history("AAPL", retrieved_not_before=boundary))
+        assert early[0].retrieved_at == wall_clock[0] < boundary
         assert len(transport.requests) == 4
+        wall_clock[0] = boundary + timedelta(seconds=1)
+        fresh = await source.prepare(lambda: client.history("AAPL", retrieved_not_before=boundary))
+        assert fresh[0].retrieved_at == wall_clock[0] >= boundary
+        assert len(transport.requests) == 5
         assert transport.requests.count(SDK_URL) == 2
 
     asyncio.run(run())
