@@ -22,7 +22,7 @@ from app.storage import Store
 from app.worker import Worker
 from bridge import market_source
 from durable_store import DurableStore
-from ledger_transfer import export_ledger, parse_ledger, restore_tables
+from ledger_transfer import export_ledger, restore_payload
 
 
 class BodyTooLarge(ValueError):
@@ -257,11 +257,11 @@ class Ledger(DurableObject):
         if self._setting(consumed) is not None:
             return reply(409, "导入凭据已使用")
         try:
-            tables = parse_ledger(await read_body(request, 4 * 1024 * 1024))
+            payload = await read_body(request, 4 * 1024 * 1024)
             RuntimeStore(self.store)
 
             def restore(conn):
-                restore_tables(conn, tables)
+                restore_payload(conn, payload)
                 for table in ("runtime_sessions", "runtime_attempts", "runtime_state"):
                     conn.execute(f"DELETE FROM {table}")
                 self._save(conn, consumed, "used")

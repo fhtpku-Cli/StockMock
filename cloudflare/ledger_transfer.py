@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
+from itertools import batched
 from typing import TYPE_CHECKING, ClassVar, Final, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
     from app.sql import Connection, Transactions
 
 TABLES: Final = (
@@ -59,11 +63,7 @@ def read_table(conn: Connection, table: str, *, data: bool) -> TableCopy:
             (table,),
         )
     }
-    records = (
-        conn.execute(f'SELECT rowid,* FROM "{table}" ORDER BY rowid')
-        if data
-        else ()
-    )
+    records = conn.execute(f'SELECT rowid,* FROM "{table}" ORDER BY rowid') if data else ()
     # 严格的 TableCopy 构造器一次验证所有单元格，同时固定导出的列序。
     rows = [list(row) for row in records]
     return TableCopy.model_validate(
@@ -80,9 +80,7 @@ def read_table(conn: Connection, table: str, *, data: bool) -> TableCopy:
 
 def export_ledger(store: Transactions) -> str:
     def export(conn: Connection) -> str:
-        header = json.dumps(
-            {"version": 1, "exported_at": datetime.now(UTC).isoformat()}
-        )
+        header = json.dumps({"version": 1, "exported_at": datetime.now(UTC).isoformat()})
         return "\n".join(
             [header, *(read_table(conn, t, data=True).model_dump_json() for t in TABLES), ""]
         )
@@ -90,69 +88,157 @@ def export_ledger(store: Transactions) -> str:
     return store.snapshot(export)
 
 
-def parse_ledger(payload: str | bytes) -> list[TableCopy]:
-    # 每次只保留一行原文，已解析的表对象由同一个恢复事务使用。
-    def next_line(start: int) -> int:
-        return payload.find(b"\n", start) if isinstance(payload, bytes) else payload.find("\n", start)
-
-    end = next_line(0)
-    if end < 0:
-        raise ValueError("导出版本或业务表数量不符")
-    raw_header = payload[:end]
-    header = cast("object", json.loads(raw_header.decode("utf-8") if isinstance(raw_header, bytes) else raw_header))
-    if not isinstance(header, dict) or cast("dict[str, object]", header).get("version") != 1:
-        raise ValueError("导出版本或业务表数量不符")
-    tables: list[TableCopy] = []
-    start = end + 1
-    while start < len(payload) and len(tables) < len(TABLES):
-        end = next_line(start)
-        if end < 0:
-            end = len(payload)
-        tables.append(TableCopy.model_validate_json(payload[start:end]))
-        start = end + 1
-    if len(tables) != len(TABLES) or start < len(payload):
-        raise ValueError("导出版本或业务表数量不符")
-    if {t.table for t in tables} != set(TABLES) or {
-        i for t in tables for i in t.indexes
-    } != INDEXES:
-        raise ValueError("业务表或索引不全")
-    for table in tables:
-        if table.count != len(table.rows) or any(
-            len(row) != len(table.columns) + 1 for row in table.rows
-        ):
-            raise ValueError(f"{table.table} 行数或列数不符")
-    return tables
+# 标准导出的行只含字符串、整数和 null。匹配器识别转义字符串和行边界，
+# 单元格的 JSON 语法及类型仍交由严格的 Pydantic 验证器。
+_ROW = re.compile(rb'\[(?:[^\[\]"]++|"(?:[^"\\]++|\\[\s\S])*+")*+\]')
+_COUNT = re.compile(rb'\],"count":[0-9]++\}\Z')
+_ROW_VALUES: Final = TypeAdapter(list[Cell])
+_ROW_MARKER = b',"rows":['
 
 
-def restore_tables(conn: Connection, tables: list[TableCopy]) -> None:
-    for source in tables:
-        schema = read_table(conn, source.table, data=False)
-        if (source.definition, source.columns, source.indexes) != (
-            schema.definition,
-            schema.columns,
-            schema.indexes,
-        ):
-            raise ValueError(f"{source.table} 与目标表结构不符")
-        _ = conn.execute(f'DELETE FROM "{schema.table}"')
-        fields = ",".join(["rowid", *(f'"{col}"' for col in schema.columns)])
-        marks = ",".join("?" for _ in range(1 + len(schema.columns)))
-        for row in source.rows:
-            _ = conn.execute(
-                f'INSERT INTO "{schema.table}" ({fields}) VALUES ({marks})',
-                tuple(row),
+def _row_spans(payload: bytes, start: int, end: int) -> Iterator[tuple[int, int]]:
+    while start < end:
+        match = _ROW.match(payload, start, end)
+        if match is None:
+            raise ValueError("账本行格式不符")
+        stop = match.end()
+        yield start, stop
+        if stop == end:
+            return
+        if payload[stop] != ord(",") or stop + 1 == end:
+            raise ValueError("账本行分隔符不符")
+        start = stop + 1
+
+
+def _table_input(
+    payload: bytes, start: int, end: int
+) -> tuple[TableCopy, Callable[[], Iterator[list[Cell]]]]:
+    marker = payload.find(_ROW_MARKER, start, end)
+    footer = _COUNT.search(payload, start, end)
+    if marker >= 0 and footer is not None and marker < footer.start():
+        first = marker + len(_ROW_MARKER)
+        last = footer.start()
+        try:
+            # 非规范布局仍由完整版本 1 解析器处理；推迟写事务内的表替换直到识别完边界。
+            count = sum(1 for _ in _row_spans(payload, first, last))
+        except ValueError:
+            pass
+        else:
+            meta = TableCopy.model_validate_json(payload[start:first] + payload[last:end])
+            if meta.count != count:
+                raise ValueError(f"{meta.table} 行数不符")
+
+            def rows() -> Iterator[list[Cell]]:
+                for left, right in _row_spans(payload, first, last):
+                    yield _ROW_VALUES.validate_json(payload[left:right], strict=True)
+
+            return meta, rows
+    table = TableCopy.model_validate_json(payload[start:end])
+    if table.count != len(table.rows):
+        raise ValueError(f"{table.table} 行数不符")
+    return table, lambda: iter(table.rows)
+
+
+def _restore_table(
+    conn: Connection, source: TableCopy, rows: Callable[[], Iterator[list[Cell]]]
+) -> None:
+    schema = read_table(conn, source.table, data=False)
+    if (source.definition, source.columns, source.indexes) != (
+        schema.definition,
+        schema.columns,
+        schema.indexes,
+    ):
+        raise ValueError(f"{source.table} 与目标表结构不符")
+    _ = conn.execute(f'DELETE FROM "{schema.table}"')
+    fields = ",".join(["rowid", *(f'"{col}"' for col in schema.columns)])
+    width = len(schema.columns) + 1
+    marks = "(" + ",".join("?" for _ in range(width)) + ")"
+    # SQLite DO 单个查询最多 100 个绑定变量。
+    per_batch = max(1, 100 // width)
+    for batch in batched(rows(), per_batch):
+        if any(len(row) != width for row in batch):
+            raise ValueError(f"{schema.table} 列数不符")
+        _ = conn.execute(
+            f'INSERT INTO "{schema.table}" ({fields}) VALUES ' + ",".join([marks] * len(batch)),
+            tuple(value for row in batch for value in row),
+        )
+
+    if conn.execute(f'SELECT count(*) FROM "{schema.table}"').fetchone() != (source.count,):
+        raise ValueError(f"{schema.table} 恢复后行数不符")
+    previous: Cell = None
+    for batch in batched(rows(), per_batch):
+        if previous is None:
+            actual = conn.execute(
+                f'SELECT rowid,* FROM "{schema.table}" ORDER BY rowid LIMIT ?', (len(batch),)
             )
-        # 逐行核对避免在目标行之外再构造一份完整的 TableCopy。
-        actual = conn.execute(f'SELECT rowid,* FROM "{schema.table}" ORDER BY rowid')
-        for row, expected in zip(actual, source.rows, strict=True):
-            if len(row) != len(expected) or any(
+        else:
+            actual = conn.execute(
+                f'SELECT rowid,* FROM "{schema.table}" WHERE rowid>? ORDER BY rowid LIMIT ?',
+                (previous, len(batch)),
+            )
+        for row, expected in zip(actual, batch, strict=True):
+            if any(
                 type(value) is not type(wanted) or value != wanted
                 for value, wanted in zip(row, expected, strict=True)
             ):
                 raise ValueError(f"{schema.table} 恢复后逐行核对失败")
+        previous = batch[-1][0]
+
+
+def _tables(payload: str | bytes) -> Iterator[tuple[TableCopy, Callable[[], Iterator[list[Cell]]]]]:
+    data = payload.encode() if isinstance(payload, str) else payload
+    header_end = data.find(b"\n")
+    if header_end < 0:
+        raise ValueError("导出版本或业务表数量不符")
+    header = cast("object", json.loads(data[:header_end].decode("utf-8")))
+    if not isinstance(header, dict) or cast("dict[str, object]", header).get("version") != 1:
+        raise ValueError("导出版本或业务表数量不符")
+    seen: set[str] = set()
+    indexes: set[str] = set()
+    start = header_end + 1
+    while start < len(data):
+        end = data.find(b"\n", start)
+        if end < 0:
+            end = len(data)
+        source, rows = _table_input(data, start, end)
+        if source.table in seen:
+            raise ValueError("业务表重复")
+        seen.add(source.table)
+        indexes.update(source.indexes)
+        yield source, rows
+        start = end + 1
+    if seen != set(TABLES) or indexes != INDEXES:
+        raise ValueError("业务表或索引不全")
+
+
+def parse_ledger(payload: str | bytes) -> list[TableCopy]:
+    """为离线比较和统计工具保留整份账本的接口。"""
+    tables: list[TableCopy] = []
+    for source, rows in _tables(payload):
+        cells = list(rows())
+        if any(len(row) != len(source.columns) + 1 for row in cells):
+            raise ValueError(f"{source.table} 列数不符")
+        tables.append(source.model_copy(update={"rows": cells}))
+    return tables
+
+
+def restore_payload(conn: Connection, payload: str | bytes) -> None:
+    """在调用者的同一事务内解析并核对各表；任意一行错误均回滚全部写入。"""
+    for source, rows in _tables(payload):
+        _restore_table(conn, source, rows)
+    _check_active(conn)
+
+
+def restore_tables(conn: Connection, tables: list[TableCopy]) -> None:
+    for table in tables:
+        _restore_table(conn, table, lambda table=table: iter(table.rows))
+    _check_active(conn)
+
+
+def _check_active(conn: Connection) -> None:
     if conn.execute("SELECT COUNT(*) FROM rounds WHERE active=1").fetchone() != (1,):
         raise ValueError("必须有且仅有一个活动轮次")
 
 
-def restore_ledger(store: Transactions, payload: str) -> None:
-    tables = parse_ledger(payload)
-    store.atomic(lambda conn: restore_tables(conn, tables))
+def restore_ledger(store: Transactions, payload: str | bytes) -> None:
+    store.atomic(lambda conn: restore_payload(conn, payload))
