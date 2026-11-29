@@ -9,20 +9,19 @@ from functools import cached_property, partial
 from typing import TYPE_CHECKING, cast, final
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from pydantic_core import to_json
-
-from app.api_routes import register_routes
 from app.auth import Auth
+from app.auth_routes import register as register_auth_routes
 from app.http_bindings import Response as RouteResponse
 from app.http_lite import Declaration, Request, Response, Router
 from app.marketdata import MarketDataError
 from app.models import DomainError
 from app.views import ValuationCache
+from pydantic_core import to_json
 
 from .parameters import MISSING, Inputs, InputValidationError, Parameter, parameters
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from app.activated_registry import RuleProvider
     from app.engine import Engine
@@ -96,9 +95,15 @@ def _decode(body: bytes, media_type: str) -> object:
 class Dispatcher:
     """按原声明顺序分发。参数与验证器仅为实际使用过的接口构造。"""
 
-    def __init__(self, table: Router) -> None:
+    def __init__(self, table: Router, load_full: Callable[[], Router], load_trading: Callable[[], Router]) -> None:
         """匹配顺序与共用声明完全一致。"""
-        self.routes = [
+        self._load_full: Callable[[], Router] | None = load_full
+        self._load_trading: Callable[[], Router] | None = load_trading
+        self._active = self._compile(table)
+
+    @staticmethod
+    def _compile(table: Router) -> list[Route]:
+        return [
             Route(
                 d,
                 re.compile(
@@ -107,6 +112,27 @@ class Dispatcher:
             )
             for d in table.routes
         ]
+
+    @property
+    def routes(self) -> list[Route]:
+        """需要完整路由时才加载资产、历史和复盘等处理模块。"""
+        if self._load_full is not None:
+            self._active = self._compile(self._load_full())
+            self._load_full = None
+            self._load_trading = None
+        return self._active
+
+    def _candidates(self, path: str) -> Iterator[Route]:
+        if self._load_full is None:
+            yield from self._active
+            return
+        if path.startswith(("/api/orders", "/api/positions/")) and self._load_trading is not None:
+            self._active.extend(self._compile(self._load_trading()))
+            self._load_trading = None
+        if path.startswith(("/api/auth/", "/api/orders", "/api/positions/")):
+            yield from self._active
+        # 快速匹配未命中时始终回到共用完整注册表。
+        yield from self.routes
 
     def dispatch(self, method: str, url: str, headers: dict[str, str], body: bytes, *, client_ip: str) -> Reply:
         """接收网关已验证的 URL 和客户端地址，返回状态、响应头及原始字节。"""
@@ -120,7 +146,7 @@ class Dispatcher:
         parts = urlsplit(url)
         path = unquote(parts.path)
         headers = {k.lower(): v for k, v in headers.items()}
-        for route in self.routes:
+        for route in self._candidates(path):
             if route.declaration.method == method and (match := route.pattern.fullmatch(path)):
                 request = Request(url, client_ip, headers.get("cookie", ""))
                 try:
@@ -171,15 +197,32 @@ def build_router(  # noqa: PLR0913
     cache: ValuationCache | None = None,
 ) -> Dispatcher:
     """装配一次，供同一账本实例的后续请求复用。"""
-    table = Router()
-    register_routes(
-        # 本机类型检查将绑定解析为 FastAPI，Workers 的同一绑定指向轻量注册表。
-        cast("BoundRouter", cast("object", table)),
-        engine,
-        Auth(password, secure=True, runtime=runtime),
-        worker,
-        plan_worker,
-        cache=cache if cache is not None else ValuationCache(),
-        display=display,
-    )
-    return Dispatcher(table)
+    auth = Auth(password, secure=True, runtime=runtime)
+    session_routes = Router()
+    register_auth_routes(cast("BoundRouter", cast("object", session_routes)), auth)
+
+    cache = cache if cache is not None else ValuationCache()
+
+    def trading_table() -> Router:
+        from app.trading_routes import register
+
+        table = Router()
+        register(cast("BoundRouter", cast("object", table)), engine, auth, worker, cache)
+        return table
+
+    def full_table() -> Router:
+        from app.api_routes import register_routes
+
+        table = Router()
+        register_routes(
+            cast("BoundRouter", cast("object", table)),
+            engine,
+            auth,
+            worker,
+            plan_worker,
+            cache=cache,
+            display=display,
+        )
+        return table
+
+    return Dispatcher(session_routes, full_table, trading_table)

@@ -1,5 +1,6 @@
 """交易边界与持久账本模型。"""
 
+import sys
 from datetime import date, datetime
 from decimal import Decimal
 from operator import not_
@@ -21,7 +22,9 @@ Percentage = Annotated[Decimal, PlainSerializer(percentage_text, return_type=str
 class Model(BaseModel):
     """不可变的外部数据边界。"""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(
+        frozen=True, extra="forbid", defer_build=sys.platform == "emscripten"
+    )
 
 
 class Instrument(Model):

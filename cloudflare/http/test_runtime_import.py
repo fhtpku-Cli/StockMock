@@ -37,6 +37,10 @@ def test_no_native_http_framework_or_thread_pool(tmp_path: Path):
         router = build_router(engine, Worker(engine, rt), PlanWorker(engine, rt), rt, "only-for-synthetic-tests")
         def call(method, path, headers=None, body=b""):
             return router.dispatch(method, "https://testserver"+path, headers or {}, body, client_ip="local-test")
+        assert call("GET", "/api/auth/session")[0] == 200
+        assert "app.review_routes" not in sys.modules and "app.trading_routes" not in sys.modules
+        assert call("GET", "/api/orders")[0] == 401
+        assert "app.trading_routes" in sys.modules and "app.review_routes" not in sys.modules
         assert call("GET", "/api/health")[0] == 401
         status, headers, body = call("POST", "/api/auth/login", {"content-type":"application/json"},
             b'{"password":"only-for-synthetic-tests"}')
