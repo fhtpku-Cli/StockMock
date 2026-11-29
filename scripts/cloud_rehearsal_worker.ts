@@ -2,7 +2,7 @@
 import { secretMatches } from "../cloudflare/ledger-ts/auth";
 import { DurableObject } from "cloudflare:workers";
 import { LedgerStore } from "../cloudflare/ledger-ts/store";
-import { restorePayload } from "../cloudflare/ledger-ts/transfer";
+import { exportLedger, restorePayload } from "../cloudflare/ledger-ts/transfer";
 import * as market from "../cloudflare/ledger-ts/market";
 import { TradingEngine } from "../cloudflare/ledger-ts/trading/engine";
 import { runTradeTick } from "../cloudflare/ledger-ts/trading/worker";
@@ -105,6 +105,13 @@ export class Rehearsal extends DurableObject<Env> {
           await this.ctx.storage.put("configuration", configuration);
           return new Response(null, { status: 204 });
         }
+        if (op === "/initial-export") {
+          if (!config || (await this.ctx.storage.get("last")) !== undefined)
+            return new Response(null, { status: 409 });
+          return new Response(exportLedger(new LedgerStore(this.ctx.storage)), {
+            headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
+          });
+        }
         if (op !== "/frame" || !config) return new Response(null, { status: 409 });
         const frame = await req.json<Frame>(),
           at = micros(frame.at),
@@ -167,7 +174,7 @@ export class Rehearsal extends DurableObject<Env> {
 export default {
   async fetch(req: Request, env: Env) {
     if (!(await allowed(env, req))) return denied();
-    if (req.method !== "POST" || !["/init", "/frame", "/stop"].includes(new URL(req.url).pathname))
+    if (req.method !== "POST" || !["/init", "/initial-export", "/frame", "/stop"].includes(new URL(req.url).pathname))
       return new Response(null, { status: 404 });
     return env.REPLAY.getByName("isolated-replay").fetch(req);
   },

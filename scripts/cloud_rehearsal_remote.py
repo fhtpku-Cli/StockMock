@@ -3,7 +3,8 @@
 先用 cloud_rehearsal_site.py create <私有目录> 建站，从 owned.json 取 origin。
 record --initial 读取授权副本，repeat --bundle 读取录制的 input.json，synthetic 生成演练账本。
 每次指定 --origin、同目录的 --secret-file secret.json 和新的 --output。
-结果只公开 comparison.json、guards.json 与 source-check.json。结束后用 remove <私有目录> 回收。
+默认清理原始录制包、本机账本与差异明细。
+需稍后重播时可显式使用 --retain-bundle。结束后用 remove <私有目录> 回收云资源。
 """
 
 import argparse
@@ -11,6 +12,8 @@ import base64
 import json
 import os
 import time
+from tempfile import TemporaryDirectory
+from shutil import copyfile
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -43,6 +46,34 @@ class CloudRecorder(MarketDataClient):
         return base64.b64decode(point["body"], validate=True), received
 
 
+def reconcile(initial, exported):
+    def unpack(text):
+        header, *tables = [json.loads(line) for line in text.rstrip("\n").split("\n")]
+        if header["version"] != 1:
+            raise ValueError("账本导出版本不符")
+        by_name = {table["table"]: table for table in tables}
+        if len(tables) != 12 or len(by_name) != 12:
+            raise ValueError("账本表数不符")
+        return by_name
+
+    expected = unpack(initial)
+    actual = unpack(exported)
+    different = sum(
+        json.dumps(table, ensure_ascii=False, sort_keys=True)
+        != json.dumps(actual.get(name), ensure_ascii=False, sort_keys=True)
+        for name, table in expected.items()
+    )
+    indexes = sum(len(table["indexes"]) for table in expected.values())
+    if indexes != 5 or different:
+        raise ValueError(f"初始账本对账失败，差异表数 {different}，索引数 {indexes}")
+    return {
+        "tables": len(expected),
+        "indexes": indexes,
+        "rows": sum(len(t["rows"]) for t in expected.values()),
+        "different_tables": different,
+    }
+
+
 def run(args):
     os.umask(0o077)
     origin = urlsplit(args.origin)
@@ -52,6 +83,29 @@ def run(args):
     if output.is_relative_to(ROOT) and not output.is_relative_to(ROOT / ".omo"):
         raise ValueError("仓库内私有文件限于 .omo/")
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    with TemporaryDirectory(prefix="private-", dir=output) as directory:
+        private = Path(directory)
+        try:
+            result = run_private(args, private)
+        finally:
+            for name in ("initial-check.json", "comparison.json", "guards.json", "source-check.json"):
+                if (private / name).is_file():
+                    copyfile(private / name, output / name)
+            if args.retain_bundle and (private / "input.json").is_file():
+                copyfile(private / "input.json", output / "input.json")
+    if private.exists():
+        raise RuntimeError("本轮临时账本文件清理未完成")
+    user_input = args.initial or args.bundle
+    cleanup = {
+        "private_directory_removed": True,
+        "bundle_retained": args.retain_bundle,
+        "source_retained": user_input.is_file() if user_input else None,
+    }
+    (output / "local-cleanup.json").write_text(json.dumps(cleanup))
+    return result
+
+
+def run_private(args, output):
     site = args.secret_file.resolve().parent
     ownership = json.loads((site / "owned.json").read_text())
     settings = json.loads((site / "verified-settings.json").read_text())
@@ -78,6 +132,8 @@ def run(args):
             return None
         if expected is not None or response.status_code not in (200, 204):
             raise RuntimeError(f"云演练 {path} HTTP {response.status_code}")
+        if path == "/initial-export":
+            return response.content.decode("utf-8")
         return response.json() if response.status_code == 200 else None
 
     @contextmanager
@@ -91,9 +147,14 @@ def run(args):
             response = request(path, data)
             if path == "/init":
                 initialized = True
+                request("/initial-export", {}, expected=403, authorized=False)
+                checked = reconcile(data["initial"], request("/initial-export", {}))
+                (output / "initial-check.json").write_text(json.dumps(checked))
                 request(path, data, expected=409)
                 guards["duplicate_init"] += 1
             if path == "/frame":
+                if not guards["duplicate_frame"]:
+                    request("/initial-export", {}, expected=409)
                 request(path, data, expected=422)
                 guards["duplicate_frame"] += 1
                 request(path, {**data, "at": "1970-01-01T00:00:00Z"}, expected=422)
@@ -140,6 +201,7 @@ def run(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["synthetic", "record", "repeat"])
+    parser.add_argument("--retain-bundle", action="store_true", help="显式保留含私有数据的 input.json 供后续重播")
     parser.add_argument("--origin", required=True)
     parser.add_argument("--secret-file", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
