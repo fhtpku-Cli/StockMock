@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, ClassVar, Final, cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -34,7 +34,7 @@ type Cell = str | int | None
 
 
 class TableCopy(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True, extra="forbid")
     table: str
     definition: str
     columns: list[str]
@@ -55,25 +55,26 @@ def read_table(conn: Connection, table: str, *, data: bool) -> TableCopy:
     indexes = {
         str(row[0]): " ".join(str(row[1]).split())
         for row in conn.execute(
-            "SELECT name,sql FROM sqlite_master WHERE type='index' AND tbl_name=? "
-            "AND sql IS NOT NULL",
+            "SELECT name,sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
             (table,),
         )
     }
     records = (
         conn.execute(f'SELECT rowid,* FROM "{table}" ORDER BY rowid')
         if data
-        else []
+        else ()
     )
     # 严格的 TableCopy 构造器一次验证所有单元格，同时固定导出的列序。
     rows = [list(row) for row in records]
-    return TableCopy(
-        table=table,
-        definition=" ".join(definition[0].split()),
-        columns=columns,
-        indexes=indexes,
-        rows=rows,
-        count=len(rows),
+    return TableCopy.model_validate(
+        {
+            "table": table,
+            "definition": " ".join(definition[0].split()),
+            "columns": columns,
+            "indexes": indexes,
+            "rows": rows,
+            "count": len(rows),
+        }
     )
 
 
@@ -91,18 +92,20 @@ def export_ledger(store: Transactions) -> str:
 
 def parse_ledger(payload: str | bytes) -> list[TableCopy]:
     # 每次只保留一行原文，已解析的表对象由同一个恢复事务使用。
-    separator = b"\n" if isinstance(payload, bytes) else "\n"
-    end = payload.find(separator)
+    def next_line(start: int) -> int:
+        return payload.find(b"\n", start) if isinstance(payload, bytes) else payload.find("\n", start)
+
+    end = next_line(0)
     if end < 0:
         raise ValueError("导出版本或业务表数量不符")
     raw_header = payload[:end]
-    header = json.loads(raw_header.decode("utf-8") if isinstance(raw_header, bytes) else raw_header)
-    if not isinstance(header, dict) or header.get("version") != 1:
+    header = cast("object", json.loads(raw_header.decode("utf-8") if isinstance(raw_header, bytes) else raw_header))
+    if not isinstance(header, dict) or cast("dict[str, object]", header).get("version") != 1:
         raise ValueError("导出版本或业务表数量不符")
     tables: list[TableCopy] = []
     start = end + 1
     while start < len(payload) and len(tables) < len(TABLES):
-        end = payload.find(separator, start)
+        end = next_line(start)
         if end < 0:
             end = len(payload)
         tables.append(TableCopy.model_validate_json(payload[start:end]))
