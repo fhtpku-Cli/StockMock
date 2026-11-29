@@ -16,5 +16,5 @@
       { "name": "LEDGER", "class_name": "Ledger", "script_name": "stockmock-ledger-staging" }
     ]
   },
-  "triggers": { "crons": ["*/5 * * * *"] }
+  "triggers": { "crons": ["* * * * *"] }
 }

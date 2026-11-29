@@ -2,7 +2,9 @@
 
 入口与 `frontend/dist` 同次发布。先在 `frontend` 执行 `bun run build`。测试配置关闭 workers.dev 和预览网址，`PUBLIC_ORIGIN` 的占位地址必须由具体环境替换为唯一的 HTTPS 来源。在本机运行 Wrangler 时，用 `--local-upstream <主机:端口> --upstream-protocol https` 设置 Worker 实际看到的来源。
 
-`/api`、`/_maintenance` 及其子路径都通过 `LEDGER.getByName("account").fetch(request)` 转发到私有脚本 `stockmock-ledger-staging` 的 `Ledger` 类。转发方法、路径、查询、请求体和业务需要的头。DO 使用入口传入的 `CF-Connecting-IP` 作为登录限流来源，从 `Authorization` 自行验证维护凭据。Cron 每五分钟调用该对象的 `ensure_alarm()`。
+`/api`、`/_maintenance` 及其子路径都通过 `LEDGER.getByName("account").fetch(request)` 转发到私有脚本 `stockmock-ledger-staging` 的 `Ledger` 类。转发方法、路径、查询、请求体和业务需要的头。DO 使用入口传入的 `CF-Connecting-IP` 作为登录限流来源，从 `Authorization` 自行验证维护凭据。
+
+账本闹钟每分钟撮合交易，并在北京时间 03:00 后写入当日第一份备份。入口 Cron 每分钟向同一个账本发起计划观察，每五分钟同时检查交易闹钟并在缺失时重新登记。两次计划观察发生重叠时，只执行已经开始的那次。这样即使计划取数缓慢，下一次交易闹钟也能按时进入。维护变更等待在途业务、撮合、观察与备份结束后生效。
 
 所有路径先经过 Worker，统一检查 HTTPS、Host 和写请求的 Origin，再分发静态文件或访问账本。静态请求也计入入口 Worker 请求数。页面导航找不到对应文件时，静态服务回退到首页。HTML 和 API 响应禁用缓存。旧页面的脚本或样式已撤下时，内嵌提示支持手动刷新。刷新会重新加载当前版本首页与资源。
 

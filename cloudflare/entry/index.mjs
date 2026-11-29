@@ -115,7 +115,11 @@ export default {
     }
     return response;
   },
-  async scheduled(_controller, env) {
-    await env.LEDGER.getByName("account").ensure_alarm();
+  async scheduled(controller, env) {
+    const ledger = env.LEDGER.getByName("account");
+    const minute = Math.floor(controller.scheduledTime / 60_000);
+    const jobs = [ledger.poll_plans()];
+    if (minute % 5 === 0) jobs.push(ledger.ensure_alarm());
+    await Promise.all(jobs);
   },
 };

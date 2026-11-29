@@ -18,6 +18,7 @@ function environment() {
           return new Response(await request.text(), { status: 202 });
         },
         ensure_alarm() { calls.push("alarm"); },
+        poll_plans() { calls.push("plans"); },
       };
     } },
   };
@@ -71,9 +72,9 @@ test("缺少 Origin 的写请求仍交给应用、页面走静态服务、Cron �
   }), env);
   assert.equal(response.status, 202);
   assert.equal(await (await worker.fetch(new Request(origin + "/orders"), env)).text(), "static");
-  await worker.scheduled({}, env);
-  assert.equal(env.calls.length, 2);
-  assert.equal(env.calls.at(-1), "alarm");
+  await worker.scheduled({ scheduledTime: 60_000 }, env);
+  await worker.scheduled({ scheduledTime: 300_000 }, env);
+  assert.deepEqual(env.calls.slice(1), ["plans", "plans", "alarm"]);
 });
 
 test("旧资源缺失时返回 404，页面导航仍可回退到首页", async () => {

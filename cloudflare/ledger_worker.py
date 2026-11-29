@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import re
 import time
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from urllib.parse import urlsplit
@@ -26,6 +27,34 @@ from ledger_transfer import export_ledger, parse_ledger, restore_tables
 
 class BodyTooLarge(ValueError):
     pass
+
+
+class LedgerActivity:
+    """行情等待期间允许其他业务请求进入。维护变更先阻止新请求，再等在途操作结束。"""
+
+    def __init__(self):
+        self.admission = asyncio.Lock()
+        self.idle = asyncio.Event()
+        self.idle.set()
+        self.active = 0
+
+    @asynccontextmanager
+    async def business(self):
+        async with self.admission:
+            self.active += 1
+            self.idle.clear()
+        try:
+            yield
+        finally:
+            self.active -= 1
+            if not self.active:
+                self.idle.set()
+
+    @asynccontextmanager
+    async def exclusively(self):
+        async with self.admission:
+            await self.idle.wait()
+            yield
 
 
 async def read_body(request, limit):
@@ -58,7 +87,8 @@ def reply(status, message):
 class Ledger(DurableObject):
     def __init__(self, ctx, env):
         super().__init__(ctx, env)
-        self.lock = asyncio.Lock()
+        self.activity = LedgerActivity()
+        self.plan_running = False
         self.store = Store(DurableStore(ctx.storage))
         self.store.atomic(
             lambda c: c.execute(
@@ -118,10 +148,10 @@ class Ledger(DurableObject):
         )
 
     async def fetch(self, request):
-        async with self.lock:
-            path = urlsplit(request.url).path
-            if path.startswith("/_maintenance/"):
-                return await self._manage(request, path)
+        path = urlsplit(request.url).path
+        if path.startswith("/_maintenance/"):
+            return await self._manage(request, path)
+        async with self.activity.business():
             if self._externally_held():
                 return reply(503, "账户恢复中")
             detail = request.method == "GET" and re.fullmatch(
@@ -176,6 +206,11 @@ class Ledger(DurableObject):
             return reply(401, "维护凭据无效")
         if request.method != method:
             return reply(405, "请求方法不支持")
+        access = self.activity.business if method == "GET" else self.activity.exclusively
+        async with access():
+            return await self._managed_action(request, path, secret)
+
+    async def _managed_action(self, request, path, secret):
         if path.endswith("/status"):
             return Response.from_json(
                 {
@@ -240,18 +275,28 @@ class Ledger(DurableObject):
         return reply(200, "导入完成")
 
     async def ensure_alarm(self):
-        async with self.lock:
+        async with self.activity.business():
             if not self._maintenance() and await self.ctx.storage.getAlarm() is None:
                 await self.ctx.storage.setAlarm(int(time.time() * 1000) + 60_000)
 
+    async def poll_plans(self):
+        async with self.activity.business():
+            if self.plan_running or self._maintenance():
+                return
+            self.plan_running = True
+            try:
+                self._assemble()
+                self.plan.tick()
+            finally:
+                self.plan_running = False
+
     async def alarm(self, *args):
-        async with self.lock:
+        async with self.activity.business():
             if self._maintenance():
                 return
             await self.ctx.storage.setAlarm(int(time.time() * 1000) + 60_000)
             self._assemble()
             self.worker.tick()
-            self.plan.tick()
             local = datetime.now(UTC) + timedelta(hours=8)
             day = local.date().isoformat()
             if (
