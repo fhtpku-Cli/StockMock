@@ -414,6 +414,8 @@ export async function reviewRoute(
       payload = JSON.stringify(b);
     return Response.json(
       store.atomic((conn) => {
+        // 等待请求正文或其他写入时可能跨过北京时间午夜。
+        const decisionTime = ctx.now?.() ?? new Date().toISOString();
         const [r] = conn.all<{ payload: string; data: string }>(
           "SELECT payload,data FROM review_conclusions WHERE id=?",
           b.request_id,
@@ -427,7 +429,7 @@ export async function reviewRoute(
           c = context(conn, ctx, x.round_id);
         } else {
           c = context(conn, ctx, b.round_id);
-          const current = detail(c, kind, id, now, false);
+          const current = detail(c, kind, id, decisionTime, false);
           if (c.state.archived_at !== null || conn.state().id !== b.round_id)
             throw new DomainError("archived_review", "轮次已切换，归档复盘只读；请保留草稿");
           if (JSON.stringify(current.coverage) !== JSON.stringify(b.coverage))
@@ -440,7 +442,7 @@ export async function reviewRoute(
             conclusion: b.conclusion,
             deviation: b.deviation,
             next_action: b.next_action,
-            created_at: now,
+            created_at: decisionTime,
             coverage: b.coverage,
           };
           conn.run(
@@ -454,7 +456,7 @@ export async function reviewRoute(
           );
           c.conclusions.push(x);
         }
-        const saved = detail(c, kind, id, now, false);
+        const saved = detail(c, kind, id, decisionTime, false);
         return { conclusion: x, round_id: saved.round_id, read_only: saved.read_only, review: saved.review };
       }),
     );
