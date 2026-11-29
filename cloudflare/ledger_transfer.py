@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import UTC, datetime
+from io import BytesIO
 from itertools import batched
 from typing import TYPE_CHECKING, ClassVar, Final, cast
 
@@ -11,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from app.sql import Connection, Transactions
+    from app.sql import Connection, SqlValue, Transactions
 
 TABLES: Final = (
     "rounds",
@@ -79,11 +80,39 @@ def read_table(conn: Connection, table: str, *, data: bool) -> TableCopy:
 
 
 def export_ledger(store: Transactions) -> str:
+    """在同一个只读快照中按 rowid 取数，保持版本一的表、行和字段顺序。"""
+
     def export(conn: Connection) -> str:
+        buffer = BytesIO()
         header = json.dumps({"version": 1, "exported_at": datetime.now(UTC).isoformat()})
-        return "\n".join(
-            [header, *(read_table(conn, t, data=True).model_dump_json() for t in TABLES), ""]
-        )
+        _ = buffer.write(header.encode() + b"\n")
+        for name in TABLES:
+            table = read_table(conn, name, data=False)
+            metadata = table.model_dump_json(exclude={"rows", "count"})
+            _ = buffer.write(metadata[:-1].encode() + b',"rows":[')
+            count = 0
+            last: SqlValue = None
+            while True:
+                if last is None:
+                    page = conn.execute(
+                        f'SELECT rowid,* FROM "{name}" ORDER BY rowid LIMIT 32'
+                    ).fetchall()
+                else:
+                    page = conn.execute(
+                        f'SELECT rowid,* FROM "{name}" WHERE rowid>? ORDER BY rowid LIMIT 32',
+                        (last,),
+                    ).fetchall()
+                if not page:
+                    break
+                for row in page:
+                    checked = _ROW_VALUES.validate_python(list(row), strict=True)
+                    if count:
+                        _ = buffer.write(b",")
+                    _ = buffer.write(_ROW_VALUES.dump_json(checked))
+                    count += 1
+                last = page[-1][0]
+            _ = buffer.write(f'],"count":{count}}}\n'.encode())
+        return buffer.getvalue().decode("utf-8")
 
     return store.snapshot(export)
 

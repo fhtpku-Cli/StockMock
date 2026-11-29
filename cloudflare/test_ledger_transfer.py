@@ -5,7 +5,7 @@ import json
 import pytest
 from app.storage import Store
 
-from cloudflare.ledger_transfer import TABLES, export_ledger, restore_ledger
+from cloudflare.ledger_transfer import TABLES, export_ledger, read_table, restore_ledger
 
 
 def body(store):
@@ -26,6 +26,10 @@ def test_chunked_restore_preserves_rowids_escaped_cells_and_legacy_layout(tmp_pa
 
     source.atomic(seed)
     canonical = export_ledger(source)
+    # 直接比较原整表序列化结果，以覆盖分页跨越和特殊字符串的精确 JSON 表示。
+    assert canonical.splitlines()[1:] == source.snapshot(
+        lambda conn: [read_table(conn, name, data=True).model_dump_json() for name in TABLES]
+    )
     legacy = "\n".join(
         json.dumps(dict(reversed(list(json.loads(line).items()))))
         for line in canonical.splitlines()
