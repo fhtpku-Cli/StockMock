@@ -70,7 +70,6 @@ for (const scenario of truth)
     }
   });
 
-import { storedOrder } from "../../state";
 import { DomainError } from "../../errors";
 import { routeTrading } from "../index";
 import { gapMarkets, healthRuntime, recordSuccess, runTradeTick } from "../worker";
@@ -262,3 +261,132 @@ for (const [start, end, want] of [
     const rows = store.snapshot((c) => c.all("SELECT markets FROM worker_gaps"));
     expect(rows.map((r) => JSON.parse(String(r.markets)))).toEqual(want.length ? [[...want]] : []);
   });
+
+test("写入时轮次、公司行动和有效期都必须与预览相容", async () => {
+  const fixture = setup();
+  const { engine, r, controls, store } = fixture;
+  await expect(engine.place({ ...r, expected_round_id: "previous" })).rejects.toMatchObject({
+    code: "round_changed",
+  });
+  await expect(engine.place({ ...r, expected_expires_at: plus(controls.now, 1) })).rejects.toMatchObject({
+    code: "validity_changed",
+  });
+  const provider = engine.provider;
+  const racing = {
+    ...provider,
+    intraday: async (s: string) => {
+      const samples = await provider.intraday(s);
+      store.atomic((c) => {
+        const state = c.state();
+        state.archived_at = controls.now;
+        c.save(state);
+        c.save(ledgerState.parse({ id: "fresh-round", created_at: controls.now }));
+      });
+      return samples;
+    },
+  };
+  const other = new TradingEngine(store, racing, engine.catalog, engine.calendar, undefined, engine.clock);
+  await expect(other.place(r)).rejects.toMatchObject({ code: "round_changed" });
+  expect(engine.state().orders).toHaveLength(0);
+});
+
+test("公司行动在收盘参考取得期间写入，提交前需二次核验", async () => {
+  const { engine, r, controls, store } = setup();
+  const provider = {
+    ...engine.provider,
+    history: async (s: string) => {
+      const rows = await engine.provider.history(s);
+      store.atomic((c) =>
+        c.run(
+          "INSERT INTO adjustments VALUES(?,?,?,?,?,?)",
+          "action",
+          "synthetic-round",
+          r.symbol,
+          "split",
+          controls.now,
+          JSON.stringify({ created_at: controls.now, effective_date: controls.now.slice(0, 10) }),
+        ),
+      );
+      return rows;
+    },
+  };
+  const other = new TradingEngine(store, provider, engine.catalog, engine.calendar, undefined, engine.clock);
+  await expect(other.place(r)).rejects.toMatchObject({ code: "action_price_pending" });
+  expect(engine.state().orders).toHaveLength(0);
+});
+
+test("收盘水位先于截止的迟到数据能放行，截止后的数据只结束委托", async () => {
+  for (const late of [false, true]) {
+    const { engine, r, sample } = setup(),
+      o = await engine.place(r);
+    const market_time = plus(o.expires_at, late ? 3 : -2);
+    const s = { ...sample, market_time, interval_start: plus(market_time, -5), retrieved_at: market_time };
+    engine.process(o.symbol, [s], plus(o.expires_at, 5));
+    expect(engine.state().orders[0].status).toBe(late ? "expired" : "filled");
+    expect(engine.state().ledger.length).toBe(late ? 0 : 2);
+  }
+});
+
+test("份额部分卖出按全部批次均价结转，尾批吸收舍入余数，未解锁的份额仍锁定", async () => {
+  const { engine, r, sample, store } = setup();
+  const unlock = plus(sample.market_time, 24 * 60),
+    next = plus(unlock, 24 * 60);
+  const lots = [
+    { quantity: 100, cost: "9500.01", sellable_at: "2026-10-21T00:00:00Z" },
+    { quantity: 300, cost: "29600.13", sellable_at: "2026-10-21T00:00:00Z" },
+    { quantity: 100, cost: "11111.11", sellable_at: next },
+  ];
+  store.atomic((c) => {
+    const s = c.state();
+    s.lots = lots.map((l) => ({ ...l, symbol: r.symbol }));
+    c.save(s);
+  });
+  const sell = await engine.place({ ...r, side: "sell", quantity: 200, limit_price: "99" });
+  engine.process(sell.symbol, [{ ...sample, price: "102.015" }], sample.retrieved_at);
+  const state = engine.state(),
+    filled = state.orders[0];
+  expect(filled.cost_basis).toBe("20084.50");
+  expect(filled.realized_pnl).toBe("308.30");
+  expect(state.lots.map(({ quantity, cost, sellable_at }) => [quantity, cost, sellable_at])).toEqual([
+    [200, "20084.50", lots[1].sellable_at],
+    [100, "10042.25", next],
+  ]);
+  expect(sellable(state, r.symbol, sample.retrieved_at)).toBe(200);
+});
+
+test("缩量推荐遵从实际现金手续费和数量步长，预览不产生回执", async () => {
+  const { engine, r, store } = setup();
+  store.atomic((c) => {
+    const s = c.state();
+    s.cash.CNY = "10000.00";
+    c.save(s);
+  });
+  const sized = await engine.size(r, 100);
+  expect(sized.max_quantity).toBe(0);
+  store.atomic((c) => {
+    const s = c.state();
+    s.cash.CNY = "20010.00";
+    c.save(s);
+  });
+  expect(await engine.size(r, 50)).toEqual({
+    max_quantity: 200,
+    suggested_quantity: 100,
+    quantity_step: 100,
+    minimum_quantity: 100,
+  });
+  expect(store.snapshot((c) => c.all("SELECT id FROM requests"))).toHaveLength(0);
+});
+
+test("坏账本与未知后台异常返回原健康状态，不推进心跳", async () => {
+  const { engine, store } = setup();
+  await runTradeTick(engine, async () => {
+    throw new TypeError("合成不可恢复错误");
+  });
+  expect(healthRuntime(engine).trade_worker.status).toBe("交易处理暂不可用，下轮重试");
+  store.atomic((c) => {
+    c.run("DELETE FROM rounds");
+  });
+  await runTradeTick(engine, async () => {});
+  expect(healthRuntime(engine).trade_worker.status).toBe("账户暂不可读，下轮重试");
+  expect(store.snapshot((c) => c.all("SELECT id FROM worker_heartbeat"))).toHaveLength(0);
+});
