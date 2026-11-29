@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import ledger_worker
+import cloudflare.http.router as router_module
 import suite_support
 from app.marketdata import MarketDataClient
 from app.marketdata_cloud import CloudMarketSource
@@ -56,6 +57,11 @@ class TestClient:
         self.cookies = Cookies()
 
     def __enter__(self):
+        if getattr(self.app, "background", None):
+            account = self.app.background
+            run_sync(account.alarm())
+            run_sync(account.poll_plans())
+            run_sync(account.ctx.storage.deleteAlarm())
         return self
 
     def __exit__(self, *args):
@@ -107,8 +113,6 @@ def _fixture_market(binding):
 
 
 def create_app(engine=None, password=None, *, run_worker=True, display=None, runtime=None):
-    if run_worker:
-        raise RuntimeError("该测试依赖原生后台 lifespan")
     if engine is None:
         account = SimpleNamespace(
             store=suite_support.open_test_store(Path(os.environ["PAPER_DB"])),
@@ -117,14 +121,30 @@ def create_app(engine=None, password=None, *, run_worker=True, display=None, run
                 MARKETDATA=None, PAPER_PASSWORD=password, PAPER_PAUSED_SYMBOLS=os.getenv("PAPER_PAUSED_SYMBOLS", "")
             ),
         )
-        with patch.object(ledger_worker, "market_source", _fixture_market):
+
+        def build(*args, **kwargs):
+            account.display = kwargs["display"]
+            return build_router(*args, **kwargs)
+
+        with (
+            patch.object(ledger_worker, "market_source", _fixture_market),
+            patch.object(router_module, "build_router", build),
+        ):
             ledger_worker.Ledger._assemble(account)
         return account
     runtime = runtime or RuntimeStore(engine.store)
     worker = Worker(engine, runtime) if Worker.__module__ == "app.worker" else Worker(engine)
     plan = PlanWorker(engine, runtime)
     cache = ValuationCache()
+    background = None
+    if run_worker:
+        background = ledger_worker.Ledger(suite_support.active_ctx, SimpleNamespace(DAILY_BACKUP="off"))
+        background.store.atomic(lambda conn: background._save(conn, "mode", "active"))
+        background.worker = worker
+        background.plan = plan
+        background.router = True
     return SimpleNamespace(
+        background=background,
         router=build_router(engine, worker, plan, runtime, password or "", display=display, cache=cache),
         state=SimpleNamespace(engine=engine, worker=worker, plan_worker=plan, valuation_cache=cache),
     )
@@ -145,3 +165,12 @@ def server(app, **kwargs):
 
 def client(*args, **kwargs):
     return TestClient(_active_app)
+
+
+def configured_parts():
+    app = create_app(password="local-synthetic-factory", run_worker=False)
+    return app.worker.engine, app.display
+
+
+def configured_engine():
+    return configured_parts()[0]

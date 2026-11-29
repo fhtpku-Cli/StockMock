@@ -8,6 +8,8 @@ from app.sql import Connection, DatabaseError, IntegrityError, OperationalError
 from app.storage import Store
 from ledger_transfer import TABLES, read_table
 
+active_ctx = None
+active_decoder = None
 active_driver = None
 active_path = None
 
@@ -38,3 +40,13 @@ def dump(store):
 def preserve(_name, _store):
     if os.getenv("STOCKMOCK_EVIDENCE"):
         raise RuntimeError("此用例请求输出本机数据库文件")
+
+
+def decode_daily(raw, sdk, symbol):
+    from bridge import market_source
+
+    return market_source(active_decoder).decode(raw, sdk, symbol)
+
+
+def retry_in_new_process(*_args):
+    raise RuntimeError("子进程重开由 restart_check.py 实际重启本地 workerd 验证")

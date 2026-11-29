@@ -25,7 +25,15 @@ class Adapt(ast.NodeTransformer):
         return node
 
     def visit_Call(self, node):
-        if isinstance(node.func, ast.Name) and node.func.id in {"dump", "preserve"}:
+        if (
+            method(node, {"setenv"})
+            and len(node.args) == 2
+            and ast.unparse(node.args[0]) == "'PAPER_DB'"
+            and ast.unparse(node.args[1]) == "str(engine.store.path)"
+        ):
+            self.changes.add("临时账本路径映射")
+            node.args[1] = ast.parse("str(__import__('suite_support').active_path)", mode="eval").body
+        if isinstance(node.func, ast.Name) and node.func.id in {"dump", "preserve", "retry_in_new_process"}:
             for i, arg in enumerate(node.args):
                 if isinstance(arg, ast.Attribute) and arg.attr == "path":
                     self.changes.add("比较真实业务表和行序")

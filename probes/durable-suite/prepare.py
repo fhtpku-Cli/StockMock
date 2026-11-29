@@ -29,6 +29,8 @@ ALLOWED_FIXTURES = {"engine", "monkeypatch", "tmp_path", "caplog", "network", "a
 HTTP_IMPORTS = {
     ("fastapi.testclient", "TestClient"),
     ("app.main", "create_app"),
+    ("app.main", "configured_engine"),
+    ("app.main", "configured_parts"),
     ("tests.socket_support", "server"),
     ("tests.socket_support", "client"),
 }
@@ -121,6 +123,12 @@ class Selection:
             if imported == "app" and alias.name == "main":
                 self.adapted[(mod, name)] = {"测试应用改走云路由"}
                 return
+            if (imported, alias.name) in {
+                ("tests.round_support", "retry_in_new_process"),
+                ("app.marketdata_daily", "decode_daily"),
+            }:
+                self.adapted[(mod, name)] = {"独立沙箱或持久库重开"}
+                return
             if imported == "tests.market_session_support" and alias.name in {"dump", "preserve"}:
                 self.adapted[(mod, name)] = {"比较真实业务表和行序"}
                 return
@@ -134,9 +142,7 @@ class Selection:
                 raise Unsupported("待云端 HTTP 客户端复用：" + imported)
             if imported.split(".")[0] in NATIVE:
                 raise Unsupported("本机依赖：" + imported)
-            if imported == "concurrent.futures" or (
-                imported == "threading" and alias.name in {"Thread", "Event", "Barrier"}
-            ):
+            if imported == "concurrent.futures" or (imported == "threading" and alias.name in {"Thread", "Barrier"}):
                 raise Unsupported("本机线程调度")
             if imported.startswith("tests.") and isinstance(node, ast.ImportFrom):
                 self.dependencies(imported, alias.name, selected)
@@ -213,7 +219,12 @@ class Selection:
                     prefix = "from " + node.module + " import " if isinstance(node, ast.ImportFrom) else "import "
                     if isinstance(node, ast.ImportFrom) and (node.module, alias.name) in HTTP_IMPORTS:
                         prefix = "from suite_http import "
-                    if isinstance(node, ast.ImportFrom) and node.module == "app" and alias.name == "main":
+                    if isinstance(node, ast.ImportFrom) and (node.module, alias.name) in {
+                        ("tests.round_support", "retry_in_new_process"),
+                        ("app.marketdata_daily", "decode_daily"),
+                    }:
+                        parts.append("from suite_support import " + ast.unparse(alias) + "\n")
+                    elif isinstance(node, ast.ImportFrom) and node.module == "app" and alias.name == "main":
                         parts.append("import suite_http as main\n")
                     elif (
                         isinstance(node, ast.ImportFrom)
@@ -268,10 +279,13 @@ def classify(target: Path):
             remaining = set(fixtures) - ALLOWED_FIXTURES
             if remaining:
                 raise Unsupported("依赖原 fixture：" + ",".join(sorted(remaining)))
-            if item.path.stem == "test_marketdata_daily" and (
-                name.startswith("test_decode_") or name == "test_payload_rejected_when_symbol_mismatches"
-            ):
-                raise Unsupported("本机 QuickJS 沙箱；云端 Wasm 由行情专项覆盖")
+            if name == "test_archived_retry_returns_final_order_after_reload" and params == {
+                "legacy": True,
+                "terminal": "filled",
+            }:
+                raise Unsupported("实际重启 workerd 后运行 restart_check.py 验证旧格式成交回执")
+            if name == "test_configured_parts_returns_same_provider_instance":
+                raise Unsupported("本机展示与交易共用实例；云端三用途独立")
             if name == "test_segment_functions_match_open_minutes_through_2026":
                 raise Unsupported("纯日历全年逐分钟对照，留在本机专测")
             if name in {
@@ -330,6 +344,7 @@ def classify(target: Path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("target", type=Path)
+    parser.add_argument("--contention", action="store_true")
     args = parser.parse_args()
     target = args.target.resolve()
     target.mkdir(parents=True, exist_ok=False)
@@ -355,10 +370,20 @@ def main():
         "compatibility_date": "2026-11-01",
         "compatibility_flags": ["python_workers"],
         "workers_dev": False,
+        "services": [{"binding": "DECODER", "service": "stockmock-local-suite-decoder"}],
         "preview_urls": False,
         "durable_objects": {"bindings": [{"name": "LEDGER", "class_name": "Ledger"}]},
         "migrations": [{"tag": "v1", "new_sqlite_classes": ["Ledger"]}],
     }
+    if args.contention:
+        config["name"] = "stockmock-local-contention"
+        config.pop("services")
+        config["vars"] = {
+            "MARKETDATA": "offline",
+            "PAPER_PASSWORD": "local-synthetic-password-3817",
+            "STOCKMOCK_MAINTENANCE_KEY": "local-synthetic-maintenance",
+            "DAILY_BACKUP": "off",
+        }
     (target / "wrangler.jsonc").write_text(json.dumps(config))
     deps = (ROOT / "cloudflare" / "pyproject.toml").read_text()
     packages = ['"pytest==9.1.1"']
@@ -366,7 +391,15 @@ def main():
         packages.append('"anyio==4.16.0"')
     deps = deps.replace("dependencies = [", "dependencies = [" + ", ".join(packages) + ",", 1)
     (target / "pyproject.toml").write_text(deps)
-    classify(target)
+    if args.contention:
+        selection = Selection()
+        selected = set()
+        for name in ("ControlledProvider", "NOW", "request", "sample"):
+            selection.dependencies("tests.test_engine", name, selected)
+        selection.emit(src, selected)
+        shutil.copyfile(HERE / "contention.py", src / "main.py")
+    else:
+        classify(target)
 
 
 if __name__ == "__main__":

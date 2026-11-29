@@ -102,8 +102,10 @@ class Ledger(DurableObject):
         try:
             kwargs = {k: decode(x) for k, x in case["params"].items()}
             driver.atomic(clear)
+            suite_support.active_ctx = self.ctx
             suite_support.active_driver = driver
             suite_support.active_path = None
+            suite_support.active_decoder = self.env.DECODER
             if case["needs_engine"]:
                 engine = Engine(
                     Store(driver), ControlledProvider(), tuple(i.model_copy(update={"tradable": True}) for i in CATALOG)
@@ -112,6 +114,16 @@ class Ledger(DurableObject):
             with ExitStack() as ctx:
                 patch = ctx.enter_context(pytest.MonkeyPatch.context())
                 patch.setattr(MarketDataClient, "_get", offline)
+                patch.setattr("app.marketdata.decode_daily", suite_support.decode_daily)
+                if case["module"] == "tests.test_v050_wiring":
+                    from app import marketdata, marketdata_cloud
+
+                    class Clock:
+                        @staticmethod
+                        def now(tz):
+                            return marketdata.datetime.now(tz)
+
+                    patch.setattr(marketdata_cloud, "datetime", Clock)
                 if case["name"] == "test_gap_and_heartbeat_roll_back_together_when_cleanup_fails":
                     cleanup_fault(patch)
                 fixture_values = {**kwargs, "monkeypatch": patch}

@@ -21,4 +21,33 @@ kill -INT "$worker_pid"
 
 每条测试复用原业务断言及依赖的测试函数。装配阶段将临时文件库、旧事务上下文、数据库异常与 HTTP 测试客户端映射为真实 DurableStore 接口及云端路由。文件库导出比较使用实际业务表与原行序。每次写入都经过 workerd 的 transactionSync。回调计数排除通用建库，包含原测试自身的初始化。没有读写回调的测试只提供同一运行时下的行为证据。
 
-本轮收集 1835 条，实际执行 1745 条，1739 条通过。其中 466 条经过账本回调。6 条未通过，涉及同一用例的两个独立账本、本机默认应用工厂以及注入清理故障的 SQLite 触发器。剩余 90 条保留为未执行，涉及线程或子进程、本机依赖、真实网关或全年日历对照。多证券成交中断重放与事务中途抛错回滚的原断言均可在此探针复验。部署资源与内存须另行实测。
+云端 SDK 解码原例通过名为 `stockmock-local-suite-decoder` 的本机私有服务运行。启动套件前，从 `cloudflare/marketdata` 启动该服务。
+
+```sh
+(cd cloudflare/marketdata && npx wrangler dev --local --name stockmock-local-suite-decoder --ip 127.0.0.1 --port 18996)
+```
+
+最新一次收集 1836 条，其中直接在本机 workerd 执行 1780 条，487 条触发实际账本回调。原后台生命周期用例进入交易闹钟及独立计划轮询。其余 56 条的理由写入当次 inventory.json。
+
+### 并发、维护和进程重开
+
+用单独目录构建仅供本机的并发夹具。客户端以真实 HTTP 请求进入同一个 Durable Object，测试注入可暂停和释放的行情输入。三组断言分别核对等待行情时重开、慢计划期间的撮合和计划去重、维护等待在途委托及新单拒绝。
+
+```sh
+race=$(mktemp -d)
+backend/.venv/bin/python probes/durable-suite/prepare.py "$race/bundle" --contention
+(cd "$race/bundle" && uvx --from workers-py==1.17.9 pywrangler dev --ip 127.0.0.1 --port 19472)
+```
+
+待服务就绪，在另一终端中运行以下命令。合成账本校验记录放在临时目录。
+
+```sh
+python3 probes/durable-suite/contention_check.py "$race/race.json" --port 19472
+python3 probes/durable-suite/restart_check.py seed "$race/archives.json" --port 19472
+```
+
+停止并以同一个目录和端口重启上面的本机 workerd，再执行下行。重启前后对象实例标识必须不同。夹具检验旧格式和当前格式的成交、撤销、终止各一组，完整比较归档、回执、重复请求和冲突请求。
+
+```sh
+python3 probes/durable-suite/restart_check.py verify "$race/archives.json" --port 19472
+```
