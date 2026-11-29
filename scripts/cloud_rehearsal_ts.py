@@ -278,7 +278,7 @@ def compare(args):
         raise
 
 
-def run_replay(args, output):
+def run_replay(args, output, transport=workerd, recorder_factory=None, frame_clock=None):
     logging.disable(logging.CRITICAL)
     store = Store(output / "python.sqlite3")
     config, initial, frames = input_data(args, store)
@@ -292,8 +292,8 @@ def run_replay(args, output):
     py_alerts = original_alerts
     ts_alerts = original_alerts
     history = []
-    recorder = Record()
-    with workerd(output) as invoke:
+    with transport(output) as invoke:
+        recorder = recorder_factory(invoke) if recorder_factory else Record()
         invoke("/init", {"initial": initial, "configuration": config})
         for i in range(args.count if args.mode == "record" else len(frames)):
             if args.mode == "record":
@@ -308,6 +308,8 @@ def run_replay(args, output):
                         engine.paused,
                     )
                 )
+                if frame_clock is not None:
+                    frames[i]["at"] = frame_clock(invoke)
             frame = frames[i]
             expected = replay.tick(frame)
             plans.tick()
