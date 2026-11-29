@@ -1,3 +1,4 @@
+import { utc } from "./time";
 import tables from "./calendar-data.json";
 import { DomainError } from "../errors";
 
@@ -5,7 +6,6 @@ export type Market = keyof typeof tables;
 type Item = { market: Market };
 const dayMs = 86_400_000;
 const step = 300_000;
-const utc = (ms: number) => new Date(ms).toISOString();
 const dates = Object.fromEntries(
   Object.entries(tables).map(([id, t]) => [
     id,
@@ -196,7 +196,7 @@ export function projectMarket(market: Market, at: string) {
   }
   return {
     market,
-    as_of: at,
+    as_of: utc(at),
     market_timezone: tables[market].timezone,
     market_date,
     phase,

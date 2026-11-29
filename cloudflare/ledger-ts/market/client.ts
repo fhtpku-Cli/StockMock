@@ -1,3 +1,4 @@
+import { utc } from "./time";
 import { fxRows, historyRows, minutes, snapshot, usHistory, type Bar } from "./parsers";
 import { resolveRule, MarketDataError, type Identity } from "./rules";
 
@@ -111,12 +112,16 @@ export class MarketClient {
         if (bytes.length > limit) throw new MarketDataError("response_too_large", "limit=" + limit);
         if (url === sdkURL) extract(bytes);
         const now = this.clock(),
-          value = { id: ++this.nextRead, bytes, retrieved_at: new Date(now).toISOString() };
+          value = { id: ++this.nextRead, bytes, retrieved_at: utc(now) };
         this.put(url, { value, expires: now + ttl * 1000, size: bytes.length });
         return value;
       } catch (e) {
         if (e instanceof MarketDataError)
-          this.put(url, { value: e, expires: this.clock() + 15_000, size: 2 * (e.code.length + e.detail.length) });
+          this.put(url, {
+            value: e,
+            expires: this.clock() + 15_000,
+            size: 2 * (e.code.length + e.detail.length),
+          });
         throw e;
       }
     };

@@ -16,8 +16,8 @@ export interface Observation extends Identity {
   settlement_days: null;
   price_limit_ratio: null;
   tick_rule: null;
-  rule_source: "";
-  verified_on: "";
+  rule_source: string;
+  verified_on: string;
 }
 const hkURL = "https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx";
 const usSchema = z.object({
@@ -190,5 +190,39 @@ export function mergeSearch<T extends { symbol: string; name: string }>(
     source: "tencent-smartbox / eastmoney-us-classification / hkex-securities-list",
     message:
       "在线结果可能不完整，可输入准确代码缩小范围。未启用的 A 股和美股在首次模拟买入时核验，港股仅供观察。",
+  };
+}
+
+const observationSchema = z.strictObject({
+  symbol: z.string(),
+  name: z.string(),
+  market: z.enum(["CN", "US", "HK"]),
+  currency: z.enum(["CNY", "USD", "HKD"]),
+  kind: z.enum(["stock", "ETF"]),
+  provider_code: z.string(),
+  tradable: z.literal(false).default(false),
+  restriction: z.string().default(""),
+  lot_size: z.null().default(null),
+  tick_size: z.null().default(null),
+  min_buy_quantity: z.null().default(null),
+  quantity_step: z.null().default(null),
+  settlement_days: z.null().default(null),
+  price_limit_ratio: z.null().default(null),
+  tick_rule: z.null().default(null),
+  rule_source: z.string().default(""),
+  verified_on: z.string().default(""),
+});
+
+/** 从旧版账本装配观察身份时应用同一组默认字段与分市场限制。 */
+export function parseObservation(value: unknown): Observation {
+  const item = observationSchema.parse(value);
+  const defaults = observe(item, item.name, item.kind);
+  return {
+    ...defaults,
+    ...item,
+    restriction:
+      !item.restriction || item.restriction === "交易规则尚未核验，仅供观察；港股模拟交易仍需已核验行情权限"
+        ? defaults.restriction
+        : item.restriction,
   };
 }

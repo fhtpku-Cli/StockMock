@@ -1,3 +1,4 @@
+import { utc } from "./time";
 import { Decimal } from "decimal.js";
 import type { Market } from "./calendar";
 import { MarketDataError, type Identity, type Currency } from "./rules";
@@ -48,9 +49,9 @@ function parse<T>(symbol: string, fn: () => T, code = "invalid_response"): T {
 }
 /** JSON 数值保留来源的十进制文本，避免先经过二进制浮点。 */
 function payload(raw: string): unknown {
-  return JSON.parse(raw, (_key: string, value: unknown, token?: {source: string}) => {
-    if(typeof value !== "number") return value;
-    if(!token) throw new Error("JSON 数值缺少原文");
+  return JSON.parse(raw, (_key: string, value: unknown, token?: { source: string }) => {
+    if (typeof value !== "number") return value;
+    if (!token) throw new Error("JSON 数值缺少原文");
     return token.source;
   });
 }
@@ -64,7 +65,6 @@ function number(raw: unknown): Decimal {
   if (!result.isFinite()) throw new Error("decimal");
   return result;
 }
-const utc = (epoch: number) => new Date(epoch).toISOString();
 const usZone = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York",
   timeZoneName: "shortOffset",

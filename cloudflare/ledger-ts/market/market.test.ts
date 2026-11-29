@@ -18,7 +18,7 @@ import { catalogRules, resolveRule, tickSize } from "./rules";
 const cn = resolveRule("510300.SS"),
   us = resolveRule("AAPL"),
   hk = resolveRule("0700.HK");
-const now = "2026-10-21T22:00:00.000Z";
+const now = "2026-10-21T22:00:00Z";
 const quote = (code: string, time: string) => {
   const f = Array<string>(31).fill("");
   f[3] = "11.230";
@@ -33,17 +33,14 @@ const fx = JSON.stringify([
 const history = '{"code":0,"data":{"sh510300":{"day":[["2026-10-20","10","11.230","12","9","80"]]}}}';
 
 test("交易所假日、午休、提前收市、微秒候选和 T+1", () => {
-  expect(window(us, "2026-11-26T15:00:00Z")).toEqual([
-    "2026-11-27T14:30:00.000Z",
-    "2026-11-27T18:00:00.000Z",
-  ]);
-  expect(priorSessionClose(us, "2026-11-30T15:00:00Z")).toBe("2026-11-27T18:00:00.000Z");
+  expect(window(us, "2026-11-26T15:00:00Z")).toEqual(["2026-11-27T14:30:00Z", "2026-11-27T18:00:00Z"]);
+  expect(priorSessionClose(us, "2026-11-30T15:00:00Z")).toBe("2026-11-27T18:00:00Z");
   expect(isOpen(cn, "2026-10-21T03:30:00Z")).toBe(false);
   expect(projectMarket("CN", "2026-10-21T06:58:00Z").phase).toBe("unsupported_closing");
-  expect(sellableTime(cn, "2026-10-23T02:00:00Z")).toBe("2026-10-26T01:30:00.000Z");
+  expect(sellableTime(cn, "2026-10-23T02:00:00Z")).toBe("2026-10-26T01:30:00Z");
   expect(firstCandidateInterval(cn, "2026-10-21T01:30:00.000001Z", "2026-10-21T01:40:00Z")).toEqual([
-    "2026-10-21T01:35:00.000Z",
-    "2026-10-21T01:40:00.000Z",
+    "2026-10-21T01:35:00Z",
+    "2026-10-21T01:40:00Z",
   ]);
   expect(tickSize(hk, "10")).toBe("0.005");
   expect(tickSize(hk, "10.0001")).toBe("0.01");
@@ -67,7 +64,7 @@ test("缓存保留实际原取得时刻、每用途独立且单次并发只下�
   expect((await client.quoteReference(us)).previous_close).toBe("10");
   expect(reads).toBe(1);
   clock += 1000;
-  expect((await client.quote(us)).retrieved_at).toBe(new Date(clock).toISOString());
+  expect((await client.quote(us)).retrieved_at).toBe(new Date(clock).toISOString().replace(".000Z", "Z"));
   expect(reads).toBe(2);
   const clients = createMarketClients(binding);
   await Promise.all([clients.trade, clients.display, clients.plan].map((c) => c.quote(us)));
@@ -90,7 +87,7 @@ test("日线微秒边界触发重新取数、失效时刻和上游错误 TTL", a
   );
   const first = await client.history(cn);
   clock += 1;
-  const second = await client.history(cn, now.replace(".000Z", ".000001Z"));
+  const second = await client.history(cn, now.replace("Z", ".000001Z"));
   expect(reads).toBe(2);
   expect(Date.parse(second[0].retrieved_at) - Date.parse(first[0].retrieved_at)).toBe(1);
   bad = true;
@@ -140,7 +137,7 @@ test("区间的精确十进制、重复、未完成、零量及美股开盘标�
   expect(() => minutes(jsonp([cnrow, cnrow]), cn, now)).toThrow("duplicate_bar");
   expect(minutes(jsonp([{ ...cnrow, volume: "0" }]), cn, now)).toEqual([]);
   const usrow = { d: "2026-10-21 09:35:00", o: "1", h: "1", l: "1", c: "1", v: "1" };
-  expect(minutes(jsonp([usrow]), us, now)[0].interval_start).toBe("2026-10-21T13:30:00.000Z");
+  expect(minutes(jsonp([usrow]), us, now)[0].interval_start).toBe("2026-10-21T13:30:00Z");
   expect(minutes(jsonp([{ ...usrow, d: "2026-10-21 09:30:00" }]), us, now)).toEqual([]);
   expect(() => minutes(jsonp([{ ...usrow, d: "2026-10-21 09:36:00" }]), us, now)).toThrow("invalid_bar_time");
 });
