@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { DomainError } from "../errors";
+import { fillObservation } from "../state";
 import {
   active,
   micros,
@@ -83,6 +84,8 @@ export function fill(
   now: string,
   calendar: TradingCalendar,
 ): StoredOrder {
+  const observation = fillObservation.safeParse(sample);
+  if (!observation.success) throw new DomainError("fill_observation_invalid", "成交行情依据校验失败");
   const { gross, fee } = execution(sample.price, order.quantity);
   const event = sample.market_time,
     currency = order.currency;
@@ -158,16 +161,6 @@ export function fill(
     fee: fee.toFixed(2),
     cost_basis: costBasis,
     realized_pnl: pnl,
-    fill_observation: {
-      symbol: sample.symbol,
-      currency: sample.currency,
-      source: sample.source,
-      price: sample.price,
-      interval_start: sample.interval_start!,
-      market_time: event,
-      retrieved_at: sample.retrieved_at,
-      volume: sample.volume!,
-      tradable: true,
-    },
+    fill_observation: observation.data,
   };
 }

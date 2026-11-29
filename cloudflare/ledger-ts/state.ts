@@ -26,7 +26,7 @@ export const planSnapshot = z.strictObject({
 });
 export type PlanSnapshot = z.infer<typeof planSnapshot>;
 
-const fillObservation = z.strictObject({
+export const fillObservation = z.strictObject({
   symbol: text,
   currency,
   source: text,

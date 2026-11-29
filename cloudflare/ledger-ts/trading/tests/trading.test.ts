@@ -114,6 +114,21 @@ function setup() {
 }
 const plus = (s: string, minutes: number) => new Date(Date.parse(s) + 60_000 * minutes).toISOString();
 
+test("成交依据校验失败时释放委托且不扣款", async () => {
+  const { engine, r, sample } = setup();
+  await engine.place(r);
+  const before = engine.state();
+  const malformed = { ...sample, unexpected: "未声明的行情字段" };
+  engine.process(r.symbol, [malformed], sample.retrieved_at);
+  const after = engine.state();
+  expect(after.orders[0].status_reason).toContain("fill_observation_invalid");
+  expect(after.orders[0].status).toBe("terminated");
+  expect(after.orders[0].fill_observation).toBeNull();
+  expect(after.cash).toEqual(before.cash);
+  expect(after.lots).toEqual(before.lots);
+  expect(after.ledger).toEqual(before.ledger);
+});
+
 for (const [name, update] of Object.entries({
   零量: { volume: "0" },
   无成交量: { volume: null },
