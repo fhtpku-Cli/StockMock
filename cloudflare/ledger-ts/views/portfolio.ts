@@ -31,19 +31,32 @@ interface Action {
 const currencies: Currency[] = ["CNY", "USD", "HKD"];
 const toCny = (v: string, r: string) => money(new D(v).times(r)).toFixed(2);
 const sub = (a: string, b: string) => total([a, negative(b)]);
+function decimalText(raw: string | null) {
+  if (raw === null) return null;
+  const n = new D(raw);
+  if (n.isZero() || n.e >= -6) return raw;
+  const places = (raw.split(".")[1]?.length ?? 0) + n.e;
+  return n.toExponential(places).replace("e", "E");
+}
+const ExactProduct = D.clone({ precision: 64 });
 function quotient(a: string, b: string): string {
   const value = new D(a).div(b);
   const scale = (v: string) => {
     const [m, e = "0"] = v.toLowerCase().split("e");
     return (m.split(".")[1]?.length ?? 0) - Number(e);
   };
-  return value.toFixed(Math.max(value.decimalPlaces(), scale(a) - scale(b), 0));
+  // 非终止除法在 Python Decimal 中保留上下文精度内的有效尾零。
+  const productPrecision = Math.max(28, value.sd() + new D(b).sd());
+  const Product = productPrecision <= 64 ? ExactProduct : D.clone({ precision: productPrecision });
+  const exact = new Product(value).times(b).eq(a);
+  const places = exact ? Math.max(value.decimalPlaces(), scale(a) - scale(b), 0) : Math.max(0, 27 - value.e);
+  return value.toFixed(places);
 }
 function percent(v: string | null, t: string | null) {
   if (v === null || t === null || new D(t).lte(0)) return null;
   const ratio = quotient(v, t),
     value = new D(ratio).times(100);
-  if (value.isZero()) return "0";
+  if (value.isZero()) return ratio;
   const places = Math.min(Math.max(value.decimalPlaces(), ratio.split(".")[1]?.length ?? 0), 27 - value.e);
   return value.toFixed(Math.max(0, places));
 }
@@ -202,7 +215,7 @@ async function value(state: LedgerState, actions: Action[], ctx: AssetContext, n
       average_cost: quotient(cost, String(quantity)),
       market_price: quote?.price ?? null,
       market_value: v,
-      pnl,
+      pnl: decimalText(pnl),
       pnl_percent: percent(pnl, cost),
       market_value_cny: v !== null && rate ? toCny(v, rate) : null,
       weight_percent: null as string | null,
@@ -213,7 +226,9 @@ async function value(state: LedgerState, actions: Action[], ctx: AssetContext, n
       sellability: {
         locked_quantity: held.reduce((a, l) => a + l.quantity, 0),
         next_unlock_at: next,
-        next_unlock_quantity: held.filter((l) => l.sellable_at === next).reduce((a, l) => a + l.quantity, 0),
+        next_unlock_quantity: held
+          .filter((l) => next !== null && micros(l.sellable_at) === micros(next))
+          .reduce((a, l) => a + l.quantity, 0),
       },
       ...(await change(ctx, item, quote)),
     };

@@ -1,5 +1,5 @@
-import { readInput } from "../input";
-import { positiveDecimal } from "./input";
+import { InvalidBody, readInput } from "../input";
+import { parseFields, positiveDecimal } from "./input";
 import { z } from "zod";
 import { DomainError } from "../errors";
 import { ledgerState, type LedgerState, type PlanSnapshot } from "../state";
@@ -63,9 +63,11 @@ const resetInput = z.strictObject({
   request_id: z.string().min(8).max(100),
   confirmation: z.literal("重新开始"),
 });
-function checkDates(q: { start_date: string | null; end_date: string | null }) {
+function checkDates(q: { start_date: string | null; end_date: string | null }, raw: Record<string, string>) {
   if (q.start_date && q.end_date && q.start_date > q.end_date)
-    throw new DomainError("date_order", "开始日期不能晚于结束日期", 422);
+    throw new InvalidBody([
+      { type: "date_order", loc: ["query"], msg: "开始日期不能晚于结束日期", input: raw },
+    ]);
 }
 function plansCsv(rows: Plan[]) {
   const header = [
@@ -202,7 +204,7 @@ export async function routeViews(
     return json({
       ...paged(
         selected.filter((a) => !unread || a.read_at === null),
-        pageSchema.parse(q),
+        parseFields(pageSchema, q, "query"),
       ),
       unread_count: selected.filter((a) => a.read_at === null).length,
     });
@@ -244,7 +246,7 @@ export async function routeViews(
         rows.filter(
           (p) => (q.symbol === undefined || p.symbol === q.symbol) && (!status || p.status === status),
         ),
-        pageSchema.parse(q),
+        parseFields(pageSchema, q, "query"),
       ),
     );
   }
@@ -261,7 +263,7 @@ export async function routeViews(
                   .orders.filter((o) => o.plan_id === id)
                   .reverse()
                   .map(view),
-                pageSchema.parse(q),
+                parseFields(pageSchema, q, "query"),
               )
             : plan;
         }),
@@ -321,7 +323,8 @@ export async function routeViews(
         ledger: s.ledger.slice(-500).reverse(),
         truncated: [s.orders, s.journal, s.ledger].some((rows) => rows.length > 500),
       });
-    if (action === "orders") return json(paged(s.orders.toReversed().map(view), pageSchema.parse(q)));
+    if (action === "orders")
+      return json(paged(s.orders.toReversed().map(view), parseFields(pageSchema, q, "query")));
     if (action === "journal" && !archive) return json(s.journal.toReversed());
     if (action === "export.csv") return ledgerCsv(s);
     if (action === "adjustments")
@@ -335,16 +338,18 @@ export async function routeViews(
         .all<{ data: string }>("SELECT data FROM snapshots WHERE round_id=? ORDER BY day", s.id)
         .map((r) => ({ first_failure: null, ...JSON.parse(r.data) }) as Snapshot);
       if (action === "snapshots") return json(points);
-      const query = snapshotSchema.parse(q);
-      checkDates(query);
+      const query = parseFields(snapshotSchema, q, "query");
+      checkDates(query, q);
       if (query.range === "custom" && (!query.start_date || !query.end_date))
-        throw new DomainError("date_required", "自定范围需要开始和结束日期", 422);
+        throw new InvalidBody([
+          { type: "date_required", loc: ["query"], msg: "自定范围需要开始和结束日期", input: q },
+        ]);
       const result = snapshotRange(s, points, query, now);
       return action === "snapshots/range" ? json(result) : snapshotCsv(result.items);
     }
     if (action === "ledger" && !archive) return json(s.ledger.toReversed());
-    const query: LedgerQuery = ledgerSchema.parse(q);
-    checkDates(query);
+    const query: LedgerQuery = parseFields(ledgerSchema, q, "query");
+    checkDates(query, q);
     if (action === "cash-statement") return json(cashStatement(s, query));
     return action === "ledger/export.csv" ? ledgerCsv(s, query) : json(ledgerPage(s, query));
   });

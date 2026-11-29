@@ -112,3 +112,24 @@ test("追加流水后原分页边界仍定位同一批记录", () => {
   state.ledger.push({ ...entry, id: "b" });
   expect(ledgerPage(state, { ...query, boundary: first.boundary }).items).toEqual(first.items);
 });
+
+test("下一次可卖数量合并同时刻批次，保留下一微秒的独立批次", async () => {
+  const { store, request } = isolated();
+  store.atomic((conn) => {
+    const state = conn.state();
+    for (const [sellable_at, quantity] of [
+      ["2026-11-26T01:30:00.123456Z", 60],
+      ["2026-11-26T09:30:00.123456+08:00", 40],
+      ["2026-11-26T01:30:00.123457Z", 20],
+    ] as const) {
+      state.lots.push({ symbol: "600519.SS", cost: "100", sellable_at, quantity });
+    }
+    conn.save(state);
+  });
+  const { positions } = await request("/api/portfolio");
+  expect(positions[0].sellability).toEqual({
+    locked_quantity: 120,
+    next_unlock_at: "2026-11-26T01:30:00.123456Z",
+    next_unlock_quantity: 100,
+  });
+});

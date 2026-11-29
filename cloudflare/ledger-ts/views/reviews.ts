@@ -1,8 +1,10 @@
+import { parseFields } from "./input";
 import { readInput } from "../input";
 import { z } from "zod";
 import { DomainError } from "../errors";
 import type { LedgerConnection, LedgerStore } from "../store";
 import type { Journal, StoredOrder } from "../state";
+import { catalogRules } from "../market/rules";
 import { orderView } from "../trading/views";
 import { micros } from "../trading/types";
 import { pythonIso } from "./snapshots";
@@ -109,7 +111,7 @@ function summary(c: Context, plan: Plan | null, orders: StoredOrder[], now: stri
   return {
     id,
     plan,
-    legacy_order: plan ? null : orderView(first, c.settings.catalog, c.settings.calendar),
+    legacy_order: plan ? null : orderView(first, catalogRules, c.settings.calendar),
     notes,
     order_count: orders.length,
     filled_count: fills.length,
@@ -363,13 +365,13 @@ function facts(c: Context, d: Detail) {
     if (micros(p.updated_at) !== micros(p.created_at)) add("plan_updated", p.id, p.updated_at, { plan: p });
   }
   for (const o of d.orders) {
-    const order = orderView({ ...o, fill_observation: null }, c.settings.catalog, c.settings.calendar);
+    const order = orderView({ ...o, fill_observation: null }, catalogRules, c.settings.calendar);
     add("order_submitted", o.id, o.created_at, { order });
     if (o.cancel_at) add("cancel_requested", o.id, o.cancel_at, { order });
     if (o.status === "filled")
       add("order_filled", o.id, o.confirmed_at, {
         market_time: o.filled_at,
-        order: orderView(o, c.settings.catalog, c.settings.calendar),
+        order: orderView(o, catalogRules, c.settings.calendar),
       });
     else if (["cancelled", "expired", "terminated"].includes(o.status) && o.confirmed_at)
       add("order_terminal", o.id, o.confirmed_at, { order });
@@ -402,11 +404,11 @@ export async function reviewRoute(
     !["/api/reviews", "/api/reviews/page", "/api/journal/page", "/api/reviews/export.csv"].includes(path)
   )
     return null;
-  const q = query.parse(Object.fromEntries(url.searchParams));
+  const q = parseFields(query, Object.fromEntries(url.searchParams), "query");
   if (q.start_date && q.end_date && q.start_date > q.end_date)
     throw new DomainError("date_range", "开始日期不能晚于结束日期", 422);
   if (m && m[3] === "conclusions" && req.method === "POST") {
-    const b = conclusionInput.parse(await readInput(req)),
+    const b = parseFields(conclusionInput, await readInput(req), "body"),
       kind = m[1] as Kind,
       id = z.uuid().parse(m[2]),
       payload = JSON.stringify(b);
