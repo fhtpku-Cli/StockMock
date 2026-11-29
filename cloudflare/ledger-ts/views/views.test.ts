@@ -1,0 +1,114 @@
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+import * as market from "../market";
+import { LedgerStore } from "../store";
+import { routeViews } from "./index";
+import { capture } from "./sampling";
+import { ledgerPage } from "./cash";
+
+function isolated() {
+  const db = new Database(":memory:");
+  const store = new LedgerStore({
+    sql: { exec: (sql, ...args) => db.query(sql).all(...args) },
+    transactionSync: (fn) => db.transaction(fn)(),
+  });
+  const now = "2026-11-25T02:00:00Z";
+  const context = {
+    catalog: market.catalogRules,
+    calendar: { ...market, tickSize: market.tickSize },
+    now: () => now,
+    market: {
+      quote: async () => {
+        throw Error("无受控报价");
+      },
+      fxRates: async () => [],
+    },
+  };
+  async function request(path: string, body?: unknown) {
+    const req = new Request("https://synthetic.invalid" + path, {
+      method: body === undefined ? "GET" : "POST",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const result = await routeViews(req, store, context);
+    if (!result) throw Error("路由缺失");
+    return result.json();
+  }
+  return { store, now, context, request };
+}
+
+test("轮次归档后原请求可重取，新写入留在新轮次", async () => {
+  const { request } = isolated();
+  const [first] = await request("/api/rounds");
+  const note = await request("/api/journal", { text: "复盘笔记" });
+  const reset = { request_id: "synthetic-new-round", confirmation: "重新开始" };
+  const fresh = await request("/api/rounds/reset", reset);
+  expect(await request("/api/rounds/reset", reset)).toEqual(fresh);
+  expect(await request("/api/journal")).toEqual([]);
+  expect((await request("/api/rounds/" + first.id + "/journal")).items).toEqual([note]);
+});
+
+test("当日不完整观察可补齐一次，保留首次失败和同一条记录编号", async () => {
+  const { store, now, context, request } = isolated();
+  store.atomic((c) => {
+    const s = c.state();
+    s.lots.push({ symbol: "000001.SZ", quantity: 100, cost: "1000.00", sellable_at: now });
+    c.save(s);
+  });
+  await capture(store, context, now, () => now);
+  const [first] = await request("/api/snapshots");
+  expect(first.status).toBe("missing");
+  const good = {
+    ...context,
+    market: {
+      ...context.market,
+      quote: async (symbol: string) => ({
+        symbol,
+        price: "10.50",
+        currency: "CNY" as const,
+        source: "test",
+        market_time: now,
+        retrieved_at: now,
+        volume: null,
+        interval_start: null,
+        tradable: false,
+      }),
+    },
+  };
+  await capture(store, good, now, () => now);
+  await capture(store, context, now, () => now);
+  const points = await request("/api/snapshots");
+  expect(points).toHaveLength(1);
+  expect(points[0]).toMatchObject({
+    id: first.id,
+    status: "complete",
+    first_failure: first.first_failure,
+    total_assets_cny: "1001050.00",
+  });
+});
+
+test("追加流水后原分页边界仍定位同一批记录", () => {
+  const { store, now } = isolated();
+  const state = store.snapshot((c) => c.state());
+  const entry = {
+    id: "a",
+    kind: "fee",
+    currency: "CNY" as const,
+    amount: "-1.00",
+    created_at: now,
+    note: "",
+    order_id: null,
+  };
+  state.ledger = [entry];
+  const query = {
+    start_date: null,
+    end_date: null,
+    currency: null,
+    kind: null,
+    boundary: null,
+    offset: 0,
+    limit: 5,
+  };
+  const first = ledgerPage(state, query);
+  state.ledger.push({ ...entry, id: "b" });
+  expect(ledgerPage(state, { ...query, boundary: first.boundary }).items).toEqual(first.items);
+});
