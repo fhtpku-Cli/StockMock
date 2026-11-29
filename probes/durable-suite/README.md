@@ -27,7 +27,7 @@ kill -INT "$worker_pid"
 (cd cloudflare/marketdata && npx wrangler dev --local --name stockmock-local-suite-decoder --ip 127.0.0.1 --port 18996)
 ```
 
-最新一次收集 1836 条，其中直接在本机 workerd 执行 1780 条，487 条触发实际账本回调。原后台生命周期用例进入交易闹钟及独立计划轮询。其余 56 条的理由写入当次 inventory.json。
+最新一次收集 1836 条，其中直接在本机 workerd 执行 1803 条，510 条触发实际账本回调。原后台生命周期用例进入交易闹钟及独立计划轮询。涉及线程的业务并发用例使用 workerd 异步任务、可等待的事件及屏障复现挂起和交错。其余 33 条的理由写入当次 inventory.json。
 
 ### 并发、维护和进程重开
 
@@ -43,6 +43,7 @@ backend/.venv/bin/python probes/durable-suite/prepare.py "$race/bundle" --conten
 
 ```sh
 python3 probes/durable-suite/contention_check.py "$race/race.json" --port 19472
+python3 probes/durable-suite/admission_check.py "$race/admission.json" --port 19472
 python3 probes/durable-suite/restart_check.py seed "$race/archives.json" --port 19472
 ```
 

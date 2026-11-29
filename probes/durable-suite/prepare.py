@@ -35,6 +35,15 @@ HTTP_IMPORTS = {
     ("tests.socket_support", "client"),
 }
 NATIVE = {"socket", "subprocess", "httpx", "httpx2", "sqlite3", "exchange_calendars", "pandas", "numpy", "quickjs"}
+COOPERATIVE = {("threading", "Event"), ("threading", "Barrier"), ("concurrent.futures", "ThreadPoolExecutor")}
+NATIVE_THREAD_CASES = {
+    "test_enable_parallel_idempotence",
+    "test_slow_plan_client_lock_does_not_block_real_worker",
+    "test_search_encodes_and_coalesces_requests",
+    "test_concurrent_quotes_share_one_request_and_original_age",
+    "test_early_history_refreshes_once_under_concurrency",
+    "test_concurrent_history_coalesces_shared_sdk",
+}
 HTTP = {"fastapi", "starlette", "app.main", "app.security"}
 
 
@@ -142,6 +151,9 @@ class Selection:
                 raise Unsupported("待云端 HTTP 客户端复用：" + imported)
             if imported.split(".")[0] in NATIVE:
                 raise Unsupported("本机依赖：" + imported)
+            if (imported, alias.name) in COOPERATIVE:
+                self.adapted[(mod, name)] = {"原线程并发由 workerd 异步任务及等待原语执行"}
+                return
             if imported == "concurrent.futures" or (imported == "threading" and alias.name in {"Thread", "Barrier"}):
                 raise Unsupported("本机线程调度")
             if imported.startswith("tests.") and isinstance(node, ast.ImportFrom):
@@ -219,7 +231,9 @@ class Selection:
                     prefix = "from " + node.module + " import " if isinstance(node, ast.ImportFrom) else "import "
                     if isinstance(node, ast.ImportFrom) and (node.module, alias.name) in HTTP_IMPORTS:
                         prefix = "from suite_http import "
-                    if isinstance(node, ast.ImportFrom) and (node.module, alias.name) in {
+                    if isinstance(node, ast.ImportFrom) and (node.module, alias.name) in COOPERATIVE:
+                        parts.append("from suite_cooperative import " + ast.unparse(alias) + "\n")
+                    elif isinstance(node, ast.ImportFrom) and (node.module, alias.name) in {
                         ("tests.round_support", "retry_in_new_process"),
                         ("app.marketdata_daily", "decode_daily"),
                     }:
@@ -276,6 +290,8 @@ def classify(target: Path):
         name = item.originalname or item.name
         row = {"id": nodeid, "module": mod, "name": name, "fixtures": fixtures}
         try:
+            if name in NATIVE_THREAD_CASES:
+                raise Unsupported("本机线程共享缓存/准入/后台，云端用服务绑定或真实并发 HTTP 专测")
             remaining = set(fixtures) - ALLOWED_FIXTURES
             if remaining:
                 raise Unsupported("依赖原 fixture：" + ",".join(sorted(remaining)))
@@ -364,6 +380,7 @@ def main():
     shutil.copyfile(HERE / "http_fixture.py", src / "suite_http.py")
     shutil.copyfile(HERE / "support.py", src / "suite_support.py")
     shutil.copyfile(HERE / "runner.py", src / "main.py")
+    shutil.copyfile(HERE / "cooperative.py", src / "suite_cooperative.py")
     config = {
         "name": "stockmock-local-durable-suite",
         "main": "src/main.py",
