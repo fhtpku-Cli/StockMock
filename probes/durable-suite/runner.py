@@ -1,0 +1,145 @@
+"""仅在本地临时 workerd SQLite 实例中执行原测试断言。"""
+
+import datetime
+import importlib
+import inspect
+import json
+import logging
+import tempfile
+import traceback
+from contextlib import ExitStack, contextmanager
+from decimal import Decimal
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+import suite_support
+from _pytest.logging import LogCaptureHandler
+from app.catalog import CATALOG
+from app.engine import Engine
+from app.marketdata import MarketDataClient
+from app.storage import Store
+from durable_store import DurableStore
+from suite_cases import CASES
+from tests.test_engine import ControlledProvider
+from workers import DurableObject, Response, WorkerEntrypoint
+
+
+class Measured:
+    def __init__(self, driver):
+        self.driver = driver
+        self.writes = self.reads = 0
+
+    def atomic(self, operation):
+        self.writes += 1
+        return self.driver.atomic(operation)
+
+    def snapshot(self, operation):
+        self.reads += 1
+        return self.driver.snapshot(operation)
+
+
+def decode(value):
+    if not isinstance(value, dict):
+        return value
+    kind, v = value["type"], value["value"]
+    if kind == "exception":
+        return getattr(importlib.import_module(value["module"]), value["name"])(*(decode(a) for a in v))
+    if kind == "bytes":
+        return bytes.fromhex(v)
+    if kind == "dict":
+        return {k: decode(x) for k, x in v.items()}
+    if kind == "dataclass":
+        return getattr(importlib.import_module(value["module"]), value["name"])(**{k: decode(x) for k, x in v.items()})
+    if kind == "datetime":
+        return datetime.datetime.fromisoformat(v)
+    if kind == "date":
+        return datetime.date.fromisoformat(v)
+    if kind == "decimal":
+        return Decimal(v)
+    if kind == "timedelta":
+        return datetime.timedelta(seconds=v)
+    return {"list": list, "tuple": tuple, "set": set, "frozenset": frozenset}[kind](decode(x) for x in v)
+
+
+def clear(conn):
+    for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"):
+        if not table.startswith(("_", "sqlite_")):
+            if not table.replace("_", "").isalnum():
+                raise ValueError("测试库表名不符合预期")
+            _ = conn.execute(f'DROP TABLE "{table}"')
+
+
+def offline(*args, **kwargs):
+    raise AssertionError("隔离探针禁止真实行情网络")
+
+
+class Ledger(DurableObject):
+    def case(self, index):
+        case = CASES[index]
+        driver = Measured(DurableStore(self.ctx.storage))
+        result = {"id": case["id"]}
+        try:
+            kwargs = {k: decode(x) for k, x in case["params"].items()}
+            driver.atomic(clear)
+            suite_support.active_driver = driver
+            suite_support.active_path = None
+            if case["needs_engine"]:
+                engine = Engine(
+                    Store(driver), ControlledProvider(), tuple(i.model_copy(update={"tradable": True}) for i in CATALOG)
+                )
+            driver.reads = driver.writes = 0
+            with ExitStack() as ctx:
+                patch = ctx.enter_context(pytest.MonkeyPatch.context())
+                patch.setattr(MarketDataClient, "_get", offline)
+                fixture_values = {**kwargs, "monkeypatch": patch}
+                if case["needs_engine"]:
+                    fixture_values["engine"] = engine
+                if "tmp_path" in case["fixtures"] or any("tmp_path" in args for _, _, args in case["setups"]):
+                    fixture_values["tmp_path"] = Path(ctx.enter_context(tempfile.TemporaryDirectory()))
+                if "caplog" in case["fixtures"]:
+                    handler = LogCaptureHandler()
+                    ctx.callback(logging.getLogger().removeHandler, handler)
+                    logging.getLogger().addHandler(handler)
+
+                    class Log:
+                        @property
+                        def text(self):
+                            return handler.stream.getvalue()
+
+                    fixture_values["caplog"] = Log()
+                for module, name, args in case["setups"]:
+                    fixture = getattr(importlib.import_module(module), name)
+                    call = fixture.__wrapped__
+                    values = {key: fixture_values[key] for key in args}
+                    fixture_values[name] = (
+                        ctx.enter_context(contextmanager(call)(**values))
+                        if inspect.isgeneratorfunction(call)
+                        else call(**values)
+                    )
+                for key in case["fixtures"]:
+                    kwargs[key] = fixture_values[key]
+                getattr(importlib.import_module(case["module"]), case["name"])(**kwargs)
+            result["ok"] = True
+        except BaseException as error:
+            result.update(
+                ok=False,
+                error=type(error).__name__,
+                message=str(error)[:250],
+                frames=[f"{f.filename}:{f.lineno}:{f.name}" for f in traceback.extract_tb(error.__traceback__)[-5:]],
+            )
+        return {**result, "read_callbacks": driver.reads, "write_callbacks": driver.writes}
+
+    async def batch(self, first, last):
+        return json.dumps([self.case(i) for i in range(first, last)])
+
+
+class Default(WorkerEntrypoint):
+    async def fetch(self, request):
+        path = urlsplit(request.url).path.strip("/")
+        if path == "count":
+            return Response(str(len(CASES)))
+        first, last = map(int, path.split("/"))
+        if not 0 <= first < last <= len(CASES) or last - first > 40:
+            return Response("invalid range", status=400)
+        return Response(await self.env.LEDGER.getByName("local-synthetic-suite").batch(first, last))
