@@ -1,9 +1,11 @@
 """云端异步取数接同步解析的缓存、失败及市场隔离回归。"""
 
+from __future__ import annotations
+
 import asyncio
 from datetime import timedelta
 from functools import partial
-from typing import final
+from typing import TYPE_CHECKING, final
 
 import pytest
 
@@ -12,6 +14,9 @@ from app.marketdata_cloud import CloudMarketSource, ledger_callback
 from app.marketdata_daily import SDK_URL
 from tests.test_marketdata_daily import sdk_fixture
 from tests.test_marketdata_reference import quote_raw
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable
 
 
 @final
@@ -112,8 +117,14 @@ def test_cloud_oversize_and_http_status_are_preserved(monkeypatch: pytest.Monkey
 
 
 def test_waits_only_for_read_misses_outside_ledger_callbacks() -> None:
+    def wait[T](operation: Awaitable[T]) -> T:
+        async def resolve() -> T:
+            return await operation
+
+        return asyncio.run(resolve())
+
     transport = Transport()
-    source = CloudMarketSource(transport.fetch, transport.decode, wait=asyncio.run)
+    source = CloudMarketSource(transport.fetch, transport.decode, wait=wait)
     client = MarketDataClient(source)
     with ledger_callback(), pytest.raises(RuntimeError, match="同步账本回调禁止等待行情"):
         _ = client.history("AAPL")
