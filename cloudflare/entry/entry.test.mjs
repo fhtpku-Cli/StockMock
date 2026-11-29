@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import worker from "./index.mjs";
+import worker, { BUSINESS_BODY_LIMIT } from "./index.mjs";
 
 const origin = "https://paper.example";
 function environment() {
@@ -26,7 +26,7 @@ test("业务与维护共用私有账本并保留业务请求信息", async () =>
     const env = environment();
     const response = await worker.fetch(new Request(origin + path, {
       method: "POST", body: "sample", headers: {
-        Origin: origin, Authorization: "Bearer example", Cookie: "session=example",
+        Origin: origin, Authorization: "Bearer example", Cookie: "paper_session=example",
         "X-StockMock-Retry": "1", "CF-Connecting-IP": "192.0.2.9",
         "X-Forwarded-For": "192.0.2.10", Forwarded: "for=192.0.2.11",
       },
@@ -36,7 +36,7 @@ test("业务与维护共用私有账本并保留业务请求信息", async () =>
     const [request] = env.calls;
     assert.equal(request.url, origin + path);
     assert.equal(request.method, "POST");
-    assert.equal(request.headers.get("Cookie"), "session=example");
+    assert.equal(request.headers.get("Cookie"), "paper_session=example");
     assert.equal(request.headers.get("Authorization"), "Bearer example");
     assert.equal(request.headers.get("X-StockMock-Retry"), "1");
     assert.equal(request.headers.get("CF-Connecting-IP"), "192.0.2.9");
@@ -65,7 +65,7 @@ test("主机、HTTPS、来源和缺失平台 IP 的错误在入口返回", async
 test("缺少 Origin 的写请求仍交给应用、页面走静态服务、Cron 只调用同一账本", async () => {
   const env = environment();
   const response = await worker.fetch(new Request(origin + "/api/orders", {
-    method: "POST", headers: { "CF-Connecting-IP": "192.0.2.9" },
+    method: "POST", headers: { "CF-Connecting-IP": "192.0.2.9", Cookie: "paper_session=example" },
   }), env);
   assert.equal(response.status, 202);
   assert.equal(await (await worker.fetch(new Request(origin + "/orders"), env)).text(), "static");
@@ -81,4 +81,65 @@ test("旧资源缺失时返回 404，页面导航仍可回退到首页", async (
   assert.equal(missing.status, 404);
   assert.equal(missing.headers.get("Cache-Control"), "no-store");
   assert.equal((await worker.fetch(new Request(origin + "/orders"), env)).status, 200);
+});
+
+function chunks(path, sizes, extra = {}, method = "POST") {
+  let index = 0;
+  const body = new ReadableStream({
+    pull(controller) {
+      if (index < sizes.length) controller.enqueue(new Uint8Array(sizes[index++]).fill(65));
+      else controller.close();
+    },
+  }, { highWaterMark: 0 });
+  return new Request(origin + path, {
+    method, body, duplex: "half",
+    headers: { "CF-Connecting-IP": "192.0.2.9", Cookie: "paper_session=example", ...extra },
+  });
+}
+
+test("恰好达到上限的正文原样送达，超出一个字节不会进入账本", async () => {
+  for (const [path, method] of [["/api/journal", "POST"], ["/api/plans/example", "PUT"]]) {
+    const env = environment();
+    const exact = await worker.fetch(chunks(path, [2, BUSINESS_BODY_LIMIT - 2], {}, method), env);
+    assert.equal(exact.status, 202);
+    assert.equal((await exact.arrayBuffer()).byteLength, BUSINESS_BODY_LIMIT);
+    for (const header of [{}, { "Content-Length": "1" }]) {
+      const over = await worker.fetch(chunks(path, [2, BUSINESS_BODY_LIMIT - 1], header, method), env);
+      assert.equal(over.status, 413);
+    }
+    assert.equal(env.calls.length, 1);
+  }
+});
+
+test("提前拒绝长度过大和缺少会话的业务请求，不读取流", async () => {
+  const env = environment();
+  const oversized = chunks("/api/auth/login", [8], { "Content-Length": String(BUSINESS_BODY_LIMIT + 1) });
+  assert.equal((await worker.fetch(oversized, env)).status, 413);
+  assert.equal(oversized.bodyUsed, false);
+  const anonymous = chunks("/api/journal", [8], { Cookie: "other=sample" });
+  const response = await worker.fetch(anonymous, env);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).detail.code, "login_required");
+  assert.equal(anonymous.bodyUsed, false);
+  assert.deepEqual(env.calls, []);
+});
+
+test("维护控制请求剥离正文，导入流交账本验证后读取", async () => {
+  const env = environment();
+  const control = chunks("/_maintenance/enable", [8]);
+  assert.equal(await (await worker.fetch(control, env)).text(), "");
+  assert.equal(control.bodyUsed, false);
+  const input = chunks("/_maintenance/import", [8], { Authorization: "Bearer example", "Content-Length": "8" });
+  assert.equal(await (await worker.fetch(input, env)).text(), "AAAAAAAA");
+  assert.equal(env.calls.at(-1).headers.get("Content-Length"), "8");
+});
+
+test("最长笔记按 JSON 代理对转义后仍可完整传递", async () => {
+  const body = '{"text":"' + "\\uD83D\\uDE00".repeat(10000) + '","order_id":null,"plan_id":null}';
+  const env = environment();
+  const response = await worker.fetch(new Request(origin + "/api/journal", {
+    method: "POST", body, headers: { "CF-Connecting-IP": "192.0.2.9", Cookie: "paper_session=example" },
+  }), env);
+  assert.equal(response.status, 202);
+  assert.equal(await response.text(), body);
 });

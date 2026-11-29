@@ -8,6 +8,54 @@ function error(code, message, status) {
   return Response.json({ detail: { code, message } }, { status });
 }
 
+// 最长日记为 10,000 字符，Unicode 代理对按 JSON 转义后最多占 120,000 字节。
+export const BUSINESS_BODY_LIMIT = 128 * 1024;
+
+// 仅提前拒绝已知受保护的写接口；登录、登出和未知路径仍沿用应用的响应。
+const protectedPosts = new Set([
+  "/api/orders", "/api/orders/preview", "/api/orders/size", "/api/watchlist",
+  "/api/plans", "/api/journal", "/api/rounds/reset", "/api/adjustments", "/api/fx/convert",
+]);
+const protectedPostPatterns = [
+  /^\/api\/orders\/[^/]+\/cancel$/,
+  /^\/api\/alerts\/[^/]+\/read$/,
+  /^\/api\/reviews\/[^/]+\/[^/]+\/conclusions$/,
+  /^\/api\/instruments\/[^/]+\/enable$/,
+  /^\/api\/adjustments\/[^/]+\/pay$/,
+];
+
+function protectedWrite(method, path) {
+  if (method === "POST") return protectedPosts.has(path) || protectedPostPatterns.some(pattern => pattern.test(path));
+  if (method === "PUT") return /^\/api\/plans\/[^/]+$/.test(path);
+  return method === "DELETE" && /^\/api\/watchlist\/[^/]+$/.test(path);
+}
+
+function tooLarge() {
+  return error("body_too_large", "提交内容过大，请缩短后重试", 413);
+}
+
+async function businessBody(request) {
+  if (Number(request.headers.get("Content-Length")) > BUSINESS_BODY_LIMIT) return tooLarge();
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const bytes = new Uint8Array(BUSINESS_BODY_LIMIT);
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return bytes.subarray(0, size);
+      if (value.byteLength > bytes.length - size) {
+        await reader.cancel();
+        return tooLarge();
+      }
+      bytes.set(value, size);
+      size += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function route(request, env) {
   const url = new URL(request.url);
   const configured = env.PUBLIC_ORIGIN;
@@ -38,7 +86,21 @@ async function route(request, env) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
-  const forwarded = new Request(request, { headers, redirect: "manual" });
+  let body = null;
+  if (path === "/api" || path.startsWith("/api/")) {
+    if (protectedWrite(request.method, path) &&
+        !/(?:^|;)\s*paper_session=[^;\s]+/.test(headers.get("Cookie") ?? "")) {
+      return error("login_required", "请先登录个人账户", 401);
+    }
+    body = await businessBody(request);
+    if (body instanceof Response) return body;
+  } else if (path === "/_maintenance/import" && request.method === "POST") {
+    // 只有账本能验证独立导入凭据，流留给它在通过验证后限长读取。
+    body = request.body;
+    const length = request.headers.get("Content-Length");
+    if (length !== null) headers.set("Content-Length", length);
+  }
+  const forwarded = new Request(url, { method: request.method, body, headers, redirect: "manual", duplex: "half" });
   return env.LEDGER.getByName("account").fetch(forwarded);
 }
 
