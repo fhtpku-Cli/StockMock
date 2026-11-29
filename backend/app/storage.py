@@ -6,7 +6,7 @@ import sys
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, final
+from typing import TYPE_CHECKING, Final, final
 from uuid import uuid4
 
 from pydantic import TypeAdapter
@@ -23,9 +23,12 @@ if TYPE_CHECKING or sys.platform != "emscripten":
     import sqlite3
 
 
+_TEXT_ROWS: Final = TypeAdapter(list[tuple[str, ...]])
+
+
 def read_rows(connection: Connection, sql: str, params: tuple[str, ...] = ()) -> list[tuple[str, ...]]:
     """将 SQLite 动态结果一次解析成字符串行。"""
-    return TypeAdapter(list[tuple[str, ...]]).validate_python(connection.execute(sql, params).fetchall())
+    return _TEXT_ROWS.validate_python(connection.execute(sql, params).fetchall())
 
 
 @final

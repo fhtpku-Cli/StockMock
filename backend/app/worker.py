@@ -8,7 +8,6 @@ from datetime import UTC, date, datetime, timedelta
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, final
 
-import anyio
 from pydantic import TypeAdapter
 
 from app.accounting import ACTIVE
@@ -31,6 +30,7 @@ Market = Literal["CN", "HK", "US"]
 MARKETS: Final[tuple[Market, ...]] = ("CN", "HK", "US")
 GAP_THRESHOLD: Final = timedelta(minutes=5)
 GAP_RETENTION: Final = timedelta(days=30)
+_GAP_MARKETS: Final = TypeAdapter(list[GapMarket])
 
 
 def _utc(value: datetime) -> datetime:
@@ -172,7 +172,7 @@ def gap_summary(store: Store, now: datetime) -> tuple[int, list[Gap]]:
                 0,
                 int((datetime.fromisoformat(row[1]) - datetime.fromisoformat(row[0])).total_seconds() // 60),
             ),
-            markets=TypeAdapter(list[GapMarket]).validate_json(row[2]),
+            markets=_GAP_MARKETS.validate_json(row[2]),
         )
         for row in rows
     ]
@@ -279,6 +279,8 @@ class Worker:
 
     async def run(self) -> None:
         """持续后台处理，应用关闭时由任务组取消。"""
+        import anyio  # noqa: PLC0415 本机后台任务使用线程，云端闹钟直接调用 tick。
+
         while True:
             try:
                 await anyio.to_thread.run_sync(self.tick)

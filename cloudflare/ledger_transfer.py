@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
-from pydantic import BaseModel, ConfigDict, TypeAdapter
+from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
     from app.sql import Connection, Transactions
@@ -61,16 +61,12 @@ def read_table(conn: Connection, table: str, *, data: bool) -> TableCopy:
         )
     }
     records = (
-        conn.execute(f'SELECT rowid,* FROM "{table}" ORDER BY rowid').fetchall()
+        conn.execute(f'SELECT rowid,* FROM "{table}" ORDER BY rowid')
         if data
         else []
     )
-    rows = [
-        list(row)
-        for row in TypeAdapter(list[tuple[Cell, ...]]).validate_python(
-            records, strict=True
-        )
-    ]
+    # 严格的 TableCopy 构造器一次验证所有单元格，同时固定导出的列序。
+    rows = [list(row) for row in records]
     return TableCopy(
         table=table,
         definition=" ".join(definition[0].split()),
@@ -86,29 +82,33 @@ def export_ledger(store: Transactions) -> str:
         header = json.dumps(
             {"version": 1, "exported_at": datetime.now(UTC).isoformat()}
         )
-        return (
-            "\n".join(
-                [
-                    header,
-                    *(read_table(conn, t, data=True).model_dump_json() for t in TABLES),
-                ]
-            )
-            + "\n"
+        return "\n".join(
+            [header, *(read_table(conn, t, data=True).model_dump_json() for t in TABLES), ""]
         )
 
     return store.snapshot(export)
 
 
-def parse_ledger(payload: str) -> list[TableCopy]:
-    lines = payload.removesuffix("\n").split("\n")
-    header = json.loads(lines[0]) if lines else None
-    if (
-        len(lines) != 1 + len(TABLES)
-        or not isinstance(header, dict)
-        or header.get("version") != 1
-    ):
+def parse_ledger(payload: str | bytes) -> list[TableCopy]:
+    # 每次只保留一行原文，已解析的表对象由同一个恢复事务使用。
+    separator = b"\n" if isinstance(payload, bytes) else "\n"
+    end = payload.find(separator)
+    if end < 0:
         raise ValueError("导出版本或业务表数量不符")
-    tables = [TableCopy.model_validate_json(line) for line in lines[1:]]
+    raw_header = payload[:end]
+    header = json.loads(raw_header.decode("utf-8") if isinstance(raw_header, bytes) else raw_header)
+    if not isinstance(header, dict) or header.get("version") != 1:
+        raise ValueError("导出版本或业务表数量不符")
+    tables: list[TableCopy] = []
+    start = end + 1
+    while start < len(payload) and len(tables) < len(TABLES):
+        end = payload.find(separator, start)
+        if end < 0:
+            end = len(payload)
+        tables.append(TableCopy.model_validate_json(payload[start:end]))
+        start = end + 1
+    if len(tables) != len(TABLES) or start < len(payload):
+        raise ValueError("导出版本或业务表数量不符")
     if {t.table for t in tables} != set(TABLES) or {
         i for t in tables for i in t.indexes
     } != INDEXES:
@@ -138,8 +138,14 @@ def restore_tables(conn: Connection, tables: list[TableCopy]) -> None:
                 f'INSERT INTO "{schema.table}" ({fields}) VALUES ({marks})',
                 tuple(row),
             )
-        if read_table(conn, schema.table, data=True).rows != source.rows:
-            raise ValueError(f"{schema.table} 恢复后逐行核对失败")
+        # 逐行核对避免在目标行之外再构造一份完整的 TableCopy。
+        actual = conn.execute(f'SELECT rowid,* FROM "{schema.table}" ORDER BY rowid')
+        for row, expected in zip(actual, source.rows, strict=True):
+            if len(row) != len(expected) or any(
+                type(value) is not type(wanted) or value != wanted
+                for value, wanted in zip(row, expected, strict=True)
+            ):
+                raise ValueError(f"{schema.table} 恢复后逐行核对失败")
     if conn.execute("SELECT COUNT(*) FROM rounds WHERE active=1").fetchone() != (1,):
         raise ValueError("必须有且仅有一个活动轮次")
 

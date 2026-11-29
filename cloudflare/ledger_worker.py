@@ -222,9 +222,7 @@ class Ledger(DurableObject):
         if self._setting(consumed) is not None:
             return reply(409, "导入凭据已使用")
         try:
-            tables = parse_ledger(
-                (await read_body(request, 4 * 1024 * 1024)).decode("utf-8")
-            )
+            tables = parse_ledger(await read_body(request, 4 * 1024 * 1024))
             RuntimeStore(self.store)
 
             def restore(conn):

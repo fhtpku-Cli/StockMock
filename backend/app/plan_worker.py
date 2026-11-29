@@ -5,8 +5,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Final, final
 
-import anyio
-
 from app.calendar import is_open
 from app.catalog import instrument
 from app.engine import Engine
@@ -73,6 +71,8 @@ class PlanWorker:
 
     async def run(self) -> None:
         """与原 Worker 分离运行；线程数固定为一，不随计划数扩张。"""
+        import anyio  # noqa: PLC0415 本机后台任务使用线程，云端闹钟直接调用 tick。
+
         limiter = anyio.CapacityLimiter(1)
         while True:
             try:
