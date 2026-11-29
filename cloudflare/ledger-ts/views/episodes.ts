@@ -265,17 +265,15 @@ export function replay(state: LedgerState, actions: Adjustment[], item: Item, wh
     market_today,
     reconciled: !seen.size,
     reconcile_note: joined(seen),
-    episodes: episodes
-      .reverse()
-      .map(({ exact: _, notes, ...e }) => ({
-        ...e,
-        status: e.closed_at ? "closed" : "open",
-        holding_days: Math.max(
-          0,
-          (Date.parse(e.closed_market_date ?? market_today) - Date.parse(e.opened_market_date)) / 86400000,
-        ),
-        boundary_note: joined(notes),
-      })),
+    episodes: episodes.reverse().map(({ exact: _, notes, ...e }) => ({
+      ...e,
+      status: e.closed_at ? "closed" : "open",
+      holding_days: Math.max(
+        0,
+        (Date.parse(e.closed_market_date ?? market_today) - Date.parse(e.opened_market_date)) / 86400000,
+      ),
+      boundary_note: joined(notes),
+    })),
     outside_events: outside,
   };
 }

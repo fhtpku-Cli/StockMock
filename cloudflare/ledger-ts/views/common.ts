@@ -15,3 +15,9 @@ export function readRound(c: LedgerConnection, id?: string | null): LedgerState 
   if (!r) throw new DomainError("round_missing", "练习轮次不存在", 404);
   return ledgerState.parse(JSON.parse(r.data));
 }
+
+export function pythonIso(s: string): string {
+  return s
+    .replace(/\.(\d+)(?=Z|[+-]\d\d:\d\d$)/, (_, f: string) => (Number(f) ? "." + f.padEnd(6, "0") : ""))
+    .replace(/Z$/, "+00:00");
+}

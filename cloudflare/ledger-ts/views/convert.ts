@@ -1,3 +1,4 @@
+import { positiveDecimal } from "./input";
 import { z } from "zod";
 import { DomainError } from "../errors";
 import type { LedgerConnection, LedgerStore } from "../store";
@@ -10,17 +11,7 @@ import { pythonIso } from "./snapshots";
 const input = z.strictObject({
   request_id: z.string().min(8).max(100),
   currency: z.enum(["USD", "HKD"]),
-  amount: z
-    .union([z.string(), z.number()])
-    .transform(String)
-    .refine((v) => {
-      try {
-        const n = new D(v);
-        return n.isFinite() && n.gt(0) && n.decimalPlaces() <= 2 && n.lt("1e13");
-      } catch {
-        return false;
-      }
-    }),
+  amount: positiveDecimal(2),
   expected_round_id: z.string().max(36).nullable().optional(),
 });
 export async function convert(store: LedgerStore, ctx: AssetContext, body: unknown, now: string) {

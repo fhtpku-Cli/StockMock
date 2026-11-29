@@ -411,17 +411,19 @@ export async function reviewRoute(
       payload = JSON.stringify(b);
     return Response.json(
       store.atomic((conn) => {
-        const c = context(conn, ctx, b.round_id),
-          [r] = conn.all<{ payload: string; data: string }>(
-            "SELECT payload,data FROM review_conclusions WHERE id=?",
-            b.request_id,
-          );
+        const [r] = conn.all<{ payload: string; data: string }>(
+          "SELECT payload,data FROM review_conclusions WHERE id=?",
+          b.request_id,
+        );
         let x: Conclusion;
+        let c: Context;
         if (r) {
           x = JSON.parse(r.data);
           if (r.payload !== payload || x.subject_id !== id || x.subject_type !== kind)
             throw new DomainError("request_conflict", "相同请求编号不能提交不同内容");
+          c = context(conn, ctx, x.round_id);
         } else {
+          c = context(conn, ctx, b.round_id);
           const current = detail(c, kind, id, now, false);
           if (c.state.archived_at !== null || conn.state().id !== b.round_id)
             throw new DomainError("archived_review", "轮次已切换，归档复盘只读；请保留草稿");

@@ -1,3 +1,5 @@
+import { pythonIso } from "./common";
+export { pythonIso } from "./common";
 import Decimal from "decimal.js";
 import { csvRows, dateInBeijing, negative, safeCell, total } from "./cash";
 
@@ -148,11 +150,6 @@ export function snapshotRange(
   };
 }
 
-export function pythonIso(s: string): string {
-  return s
-    .replace(/\.(\d+)(?=Z|[+-]\d\d:\d\d$)/, (_, f: string) => (Number(f) ? "." + f.padEnd(6, "0") : ""))
-    .replace(/Z$/, "+00:00");
-}
 export function snapshotCsv(items: Snapshot[]): Response {
   const header = [
     "轮次",

@@ -1,3 +1,4 @@
+import { positiveDecimal } from "./input";
 import { z } from "zod";
 import { DomainError } from "../errors";
 import { ledgerState, type LedgerState, type PlanSnapshot } from "../state";
@@ -46,13 +47,7 @@ const noteSchema = z.strictObject({
   order_id: z.string().nullable().default(null),
   plan_id: z.string().nullable().default(null),
 });
-const price = z
-  .union([z.string(), z.number()])
-  .transform(String)
-  .refine(
-    (v) =>
-      /^\d+(?:\.\d{1,4})?$/.test(v) && Number(v) > 0 && v.replace(".", "").replace(/^0+/, "").length <= 15,
-  );
+const price = positiveDecimal(4);
 const planInput = z.strictObject({
   symbol: z.string().min(1).max(30),
   direction: z.enum(["watch", "buy", "sell"]),

@@ -1,3 +1,4 @@
+import { positiveDecimal } from "./input";
 import { z } from "zod";
 import { DomainError } from "../errors";
 import type { LedgerStore, LedgerConnection } from "../store";
@@ -15,19 +16,7 @@ const input = payment.extend({
   effective_date: z.iso.date(),
   expected_quantity: z.int().positive().max(10000000),
   note: z.string().min(5).max(2000),
-  cash_per_share: z
-    .union([z.number(), z.string()])
-    .transform(String)
-    .refine((v) => {
-      try {
-        const d = new D(v);
-        return d.isFinite() && d.gt(0) && d.decimalPlaces() <= 6 && d.precision() <= 15;
-      } catch {
-        return false;
-      }
-    })
-    .nullable()
-    .default(null),
+  cash_per_share: positiveDecimal(6).nullable().default(null),
   payment_status: z.enum(["receivable", "paid"]).default("paid"),
   numerator: ratio,
   denominator: ratio,
