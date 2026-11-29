@@ -85,3 +85,29 @@ def adapted(node):
     transform = Adapt()
     result = transform.visit(copy.deepcopy(node))
     return ast.fix_missing_locations(result), transform.changes
+
+
+# 原断言中两次建库之间的分界；两段在不同 DO 中各自跑完。
+SEPARATE_ACCOUNTS = {
+    "test_persisted_rule_pause_blocks_enable_preview_and_fill",
+    "test_portfolio_quote_changed_when_time_or_price_differs",
+}
+
+
+def separate_accounts(node):
+    branches = [copy.deepcopy(node) for _ in range(2)]
+    cut = next(
+        i
+        for i, stmt in enumerate(node.body)
+        if isinstance(stmt, ast.Assign) and isinstance(stmt.targets[0], ast.Name) and stmt.targets[0].id == "other"
+    )
+    branches[0].body = node.body[:cut]
+    branches[1].name += "_other_account"
+    # 次账户断言使用原测试中的规则定义，不复制开单或启用。
+    inputs = [
+        s
+        for s in node.body[:cut]
+        if isinstance(s, ast.Assign) and isinstance(s.targets[0], ast.Name) and s.targets[0].id == "rule"
+    ]
+    branches[1].body = [*inputs, *node.body[cut:]]
+    return branches

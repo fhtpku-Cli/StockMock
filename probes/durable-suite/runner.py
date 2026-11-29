@@ -18,8 +18,9 @@ from _pytest.logging import LogCaptureHandler
 from app.catalog import CATALOG
 from app.engine import Engine
 from app.marketdata import MarketDataClient
+from app.sql import OperationalError
 from app.storage import Store
-from durable_store import DurableStore
+from durable_store import DurableConnection, DurableStore
 from suite_cases import CASES
 from tests.test_engine import ControlledProvider
 from workers import DurableObject, Response, WorkerEntrypoint
@@ -74,8 +75,27 @@ def offline(*args, **kwargs):
     raise AssertionError("隔离探针禁止真实行情网络")
 
 
+def cleanup_fault(patch):
+    execute = DurableConnection.execute
+    armed = False
+
+    def checked(connection, sql, parameters=()):
+        nonlocal armed
+        if (
+            sql
+            == "CREATE TRIGGER controlled_cleanup_failure BEFORE DELETE ON worker_gaps BEGIN SELECT RAISE(ABORT,'x'); END"
+        ):
+            armed = True
+            return execute(connection, "SELECT 1 WHERE 0")
+        if armed and sql == "DELETE FROM worker_gaps WHERE ended_at<?":
+            raise OperationalError("受控清理故障")
+        return execute(connection, sql, parameters)
+
+    patch.setattr(DurableConnection, "execute", checked)
+
+
 class Ledger(DurableObject):
-    def case(self, index):
+    def case(self, index, other=False):
         case = CASES[index]
         driver = Measured(DurableStore(self.ctx.storage))
         result = {"id": case["id"]}
@@ -92,6 +112,8 @@ class Ledger(DurableObject):
             with ExitStack() as ctx:
                 patch = ctx.enter_context(pytest.MonkeyPatch.context())
                 patch.setattr(MarketDataClient, "_get", offline)
+                if case["name"] == "test_gap_and_heartbeat_roll_back_together_when_cleanup_fails":
+                    cleanup_fault(patch)
                 fixture_values = {**kwargs, "monkeypatch": patch}
                 if case["needs_engine"]:
                     fixture_values["engine"] = engine
@@ -119,7 +141,8 @@ class Ledger(DurableObject):
                     )
                 for key in case["fixtures"]:
                     kwargs[key] = fixture_values[key]
-                getattr(importlib.import_module(case["module"]), case["name"])(**kwargs)
+                name = case["name"] + ("_other_account" if other else "")
+                getattr(importlib.import_module(case["module"]), name)(**kwargs)
             result["ok"] = True
         except BaseException as error:
             result.update(
@@ -130,8 +153,8 @@ class Ledger(DurableObject):
             )
         return {**result, "read_callbacks": driver.reads, "write_callbacks": driver.writes}
 
-    async def batch(self, first, last):
-        return json.dumps([self.case(i) for i in range(first, last)])
+    async def batch(self, first, last, other=False):
+        return json.dumps([self.case(i, other) for i in range(first, last) if not other or CASES[i]["second_account"]])
 
 
 class Default(WorkerEntrypoint):
@@ -142,4 +165,17 @@ class Default(WorkerEntrypoint):
         first, last = map(int, path.split("/"))
         if not 0 <= first < last <= len(CASES) or last - first > 40:
             return Response("invalid range", status=400)
-        return Response(await self.env.LEDGER.getByName("local-synthetic-suite").batch(first, last))
+        main = json.loads(await self.env.LEDGER.getByName("local-synthetic-suite").batch(first, last))
+        if any(case["second_account"] for case in CASES[first:last]):
+            secondary = json.loads(
+                await self.env.LEDGER.getByName("local-synthetic-suite-secondary").batch(first, last, True)
+            )
+            by_id = {row["id"]: row for row in main}
+            for row in secondary:
+                result = by_id[row["id"]]
+                for count in ("write_callbacks", "read_callbacks"):
+                    result[count] += row[count]
+                result["secondary_account_ok"] = row["ok"]
+                if not row["ok"]:
+                    result.update({key: row[key] for key in ("ok", "error", "message", "frames")})
+        return Response(json.dumps(main))

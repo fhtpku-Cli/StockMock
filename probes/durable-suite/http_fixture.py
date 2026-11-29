@@ -1,7 +1,16 @@
 """原 HTTP 测试使用真正云路由及当前 DO；这里只适配测试端发送请求/接收字节的形状。"""
 
 import json as codec
+import os
 from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+import ledger_worker
+import suite_support
+from app.marketdata import MarketDataClient
+from app.marketdata_cloud import CloudMarketSource
+from pyodide.ffi import run_sync
 from types import SimpleNamespace
 from urllib.parse import urlencode, urlsplit
 
@@ -87,9 +96,30 @@ class TestClient:
         return self.request("DELETE", path, **kwargs)
 
 
-def create_app(engine, password=None, *, run_worker=True, display=None, runtime=None):
+def _fixture_market(binding):
+    async def fetch(url, limit):
+        return MarketDataClient()._get(url)
+
+    async def decode(script):
+        raise AssertionError("当前夹具没有美股解码响应")
+
+    return CloudMarketSource(fetch, decode, wait=run_sync)
+
+
+def create_app(engine=None, password=None, *, run_worker=True, display=None, runtime=None):
     if run_worker:
         raise RuntimeError("该测试依赖原生后台 lifespan")
+    if engine is None:
+        account = SimpleNamespace(
+            store=suite_support.open_test_store(Path(os.environ["PAPER_DB"])),
+            router=None,
+            env=SimpleNamespace(
+                MARKETDATA=None, PAPER_PASSWORD=password, PAPER_PAUSED_SYMBOLS=os.getenv("PAPER_PAUSED_SYMBOLS", "")
+            ),
+        )
+        with patch.object(ledger_worker, "market_source", _fixture_market):
+            ledger_worker.Ledger._assemble(account)
+        return account
     runtime = runtime or RuntimeStore(engine.store)
     worker = Worker(engine, runtime) if Worker.__module__ == "app.worker" else Worker(engine)
     plan = PlanWorker(engine, runtime)

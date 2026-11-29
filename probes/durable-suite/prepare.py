@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from adapt import adapted
+from adapt import SEPARATE_ACCOUNTS, adapted, separate_accounts
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -234,7 +234,10 @@ class Selection:
                             d for d in node.decorator_list if "pytest.mark.parametrize" not in ast.unparse(d)
                         ]
                         first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
-                    if self.adapted.get((mod, name)):
+                    if name in SEPARATE_ACCOUNTS:
+                        for branch in separate_accounts(node):
+                            parts.append(ast.unparse(adapted(branch)[0]) + "\n")
+                    elif self.adapted.get((mod, name)):
                         parts.append(ast.unparse(adapted(node)[0]) + "\n")
                     else:
                         parts.append("".join(source.lines[first - 1 : node.end_lineno]) + "\n")
@@ -306,6 +309,7 @@ def classify(target: Path):
             row.update(
                 params=args,
                 index=len(cases),
+                second_account=name in SEPARATE_ACCOUNTS,
                 setups=setups,
                 needs_engine="engine" in item.fixturenames,
                 edits=sorted(set().union(*(selection.adapted.get(k, set()) for k in closure))),
@@ -340,6 +344,8 @@ def main():
     directory.mkdir(exist_ok=True, parents=True)
     for module_name in ("parameters.py", "router.py"):
         shutil.copyfile(ROOT / "cloudflare" / "http" / module_name, directory / module_name)
+    for file in ("ledger_worker.py", "marketdata/bridge.py"):
+        shutil.copyfile(ROOT / "cloudflare" / file, src / Path(file).name)
     shutil.copyfile(HERE / "http_fixture.py", src / "suite_http.py")
     shutil.copyfile(HERE / "support.py", src / "suite_support.py")
     shutil.copyfile(HERE / "runner.py", src / "main.py")
@@ -354,9 +360,11 @@ def main():
         "migrations": [{"tag": "v1", "new_sqlite_classes": ["Ledger"]}],
     }
     (target / "wrangler.jsonc").write_text(json.dumps(config))
-    deps = (
-        (ROOT / "cloudflare" / "pyproject.toml").read_text().replace('    "anyio', '    "pytest==9.1.1",\n    "anyio')
-    )
+    deps = (ROOT / "cloudflare" / "pyproject.toml").read_text()
+    packages = ['"pytest==9.1.1"']
+    if '"anyio' not in deps:
+        packages.append('"anyio==4.16.0"')
+    deps = deps.replace("dependencies = [", "dependencies = [" + ", ".join(packages) + ",", 1)
     (target / "pyproject.toml").write_text(deps)
     classify(target)
 
