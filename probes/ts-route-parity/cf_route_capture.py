@@ -70,10 +70,22 @@ for name in modules:
     if getattr(module, "datetime", None) is dt.datetime:
         module.datetime = Frozen
 
+# 此健康用例允许交易后台与健康读取任意排队。原测试只等待计划后台，
+# 所以把合成行情快照写与健康读取排成确定的顺序，保持同一个账本比较区间。
+health_read_lock = threading.Lock()
+
+
+def watches_background_health():
+    return "test_health_exposes_plan_worker_progress" in os.environ.get("PYTEST_CURRENT_TEST", "")
+
+
 atomic = Store.atomic
 
 
 def capture_atomic(self, action):
+    if watches_background_health():
+        with health_read_lock:
+            return atomic(self, action)
     c = case.get()
     if not c or not c.get("scheduled"):
         return atomic(self, action)
@@ -189,6 +201,16 @@ async def observe(self, scope, receive, send):
         or not hasattr(self.state, "engine")
     ):
         return await old(self, scope, receive, send)
+    if path == "/api/health" and watches_background_health():
+        health_read_lock.acquire()
+        try:
+            return await capture_request(self, scope, receive, send, path)
+        finally:
+            health_read_lock.release()
+    return await capture_request(self, scope, receive, send, path)
+
+
+async def capture_request(self, scope, receive, send, path):
     engine = self.state.engine
     try:
         appclock = dt.datetime.now(dt.UTC)
