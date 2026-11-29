@@ -1,1 +1,50 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/><meta name="theme-color" content="#f6f7f4"/><meta name="description" content="个人模拟投资练习：清楚看见资产、委托和每一次决策。"/><link rel="icon" href="/icon.svg" type="image/svg+xml"/><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/><meta name="apple-mobile-web-app-capable" content="yes"/><meta name="apple-mobile-web-app-title" content="持仓练习"/><meta name="apple-mobile-web-app-status-bar-style" content="default"/><link rel="manifest" href="/manifest.webmanifest"/><title>持仓练习 · 个人模拟投资</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<script>
+  (() => {
+    const show = () => {
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", show, { once: true });
+        return;
+      }
+      document.getElementById("update-notice").hidden = false;
+      document.getElementById("root").hidden = true;
+    };
+    document.addEventListener("click", event => {
+      if (event.target instanceof Element && event.target.closest("#update-notice button")) location.reload();
+    });
+    window.addEventListener("vite:preloadError", show);
+    window.addEventListener("error", event => {
+      const target = event.target;
+      const url = target instanceof HTMLScriptElement ? target.src :
+        target instanceof HTMLLinkElement ? target.href : "";
+      if (url && new URL(url).pathname.startsWith("/assets/")) show();
+    }, true);
+  })();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+<meta name="theme-color" content="#f6f7f4"/>
+<meta name="description" content="个人模拟投资练习：清楚看见资产、委托和每一次决策。"/>
+<link rel="icon" href="/icon.svg" type="image/svg+xml"/>
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-title" content="持仓练习"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+<link rel="manifest" href="/manifest.webmanifest"/>
+<title>持仓练习 · 个人模拟投资</title>
+</head>
+<body>
+<div id="root"></div>
+<section id="update-notice" role="alert" hidden>
+  <p>页面已更新，请刷新后继续。</p>
+  <button type="button">刷新页面</button>
+</section>
+<style>
+  #update-notice { margin: 20vh auto 0; padding: 0 20px; max-width: 28rem; font: 1rem/1.5 system-ui, sans-serif; }
+  #update-notice button { min-height: 44px; padding: 0 18px; font: inherit; cursor: pointer; }
+</style>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

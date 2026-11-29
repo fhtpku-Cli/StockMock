@@ -66,7 +66,7 @@ export async function api<T>(
 		if (!result.success)
 			throw new ApiError(
 				"invalid_response",
-				"返回的数据格式不完整，请稍后重试。",
+				"页面与服务的数据格式不一致，请刷新页面后重试。",
 			);
 		return result.data;
 	} catch (error) {
@@ -91,7 +91,7 @@ export async function api<T>(
 		if (error instanceof SyntaxError)
 			throw new ApiError(
 				"invalid_response",
-				"返回的数据格式不完整，请稍后重试。",
+				"页面与服务的数据格式不一致，请刷新页面后重试。",
 			);
 		if (error instanceof Error)
 			throw new ApiError("connection", "暂时无法连接服务，请检查连接后重试。");
