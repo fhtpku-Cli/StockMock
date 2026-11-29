@@ -6,9 +6,8 @@ from datetime import date
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from fastapi import Response
-
 from app.analysis_models import CashStatement, CurrencyStatement, LedgerPage, LedgerQuery
+from app.http_bindings import Response
 from app.models import Currency, DomainError, Entry, State
 from app.plan_exports import safe_cell
 

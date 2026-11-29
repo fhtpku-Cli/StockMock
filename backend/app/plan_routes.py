@@ -4,10 +4,9 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Query, Response
-
 from app.auth import Auth
 from app.engine import Engine
+from app.http_bindings import Depends, Query, Response, Router
 from app.models import OrderView, State
 from app.order_views import order_view
 from app.plan_exports import export_plans
@@ -19,7 +18,7 @@ from app.review_queries import WorkbenchQuery
 from app.review_repository import read_context
 
 
-def register(app: FastAPI, engine: Engine, auth: Auth) -> None:
+def register(app: Router, engine: Engine, auth: Auth) -> None:
     """所有写入只作用于当前轮次，归档通过相同读接口查看。"""
 
     def state_for(round_id: str | None) -> State:

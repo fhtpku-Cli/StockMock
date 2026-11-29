@@ -5,8 +5,7 @@ import secrets
 from datetime import UTC, datetime
 from typing import Final, final
 
-from fastapi import Request
-
+from app.http_bindings import Request
 from app.models import DomainError, Model
 from app.runtime_store import LOGIN_WINDOW, SESSION_LIFETIME, RuntimeStore
 

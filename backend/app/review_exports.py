@@ -6,8 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Final
 
-from fastapi import Response
-
+from app.http_bindings import Response
 from app.plan_exports import csv_response, safe_cell
 from app.plan_models import Review
 from app.review_conclusions import detail

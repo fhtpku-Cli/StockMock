@@ -6,8 +6,6 @@ from datetime import UTC, datetime
 from typing import Final
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Response
-
 from app.api_models import (
     NoteInput,
     ResetInput,
@@ -17,6 +15,7 @@ from app.api_models import (
 )
 from app.auth import Auth
 from app.engine import Engine
+from app.http_bindings import Depends, Response, Router
 from app.models import (
     Entry,
     Journal,
@@ -58,7 +57,7 @@ def ledger_csv(state: State) -> Response:
     )
 
 
-def register(app: FastAPI, engine: Engine, auth: Auth) -> None:
+def register(app: Router, engine: Engine, auth: Auth) -> None:
     """注册本模块的个人账户 HTTP 接口。"""
 
     @app.get("/api/journal", dependencies=[Depends(auth.require)])

@@ -2,11 +2,10 @@
 
 from typing import Final
 
-from fastapi import Depends, FastAPI
-
 from app.auth import Auth
 from app.discovery import Discovery
 from app.engine import Engine
+from app.http_bindings import Depends, Router
 from app.marketdata import MarketDataError
 from app.models import DomainError, Instrument
 
@@ -22,7 +21,7 @@ _ADMISSION_REASONS: Final = {
 }
 
 
-def register(app: FastAPI, engine: Engine, auth: Auth, discovery: Discovery | None = None) -> None:
+def register(app: Router, engine: Engine, auth: Auth, discovery: Discovery | None = None) -> None:
     """暂停和港股限制在核验前生效，成功返回完整交易参数。"""
     lookup = discovery or Discovery()
 

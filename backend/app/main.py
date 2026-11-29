@@ -11,30 +11,19 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.activated_registry import RuleProvider
-from app.admission_routes import register as register_admission_routes
-from app.analysis_routes import register as register_analysis_routes
-from app.archive_routes import register as register_archive_routes
-from app.asset_routes import register as register_asset_routes
+from app.api_routes import register_routes
 from app.auth import Auth
-from app.auth_routes import register as register_auth_routes
 from app.catalog import instrument
-from app.discovery import Discovery
 from app.engine import Engine
-from app.market_routes import register as register_market_routes
 from app.marketdata import MarketDataClient, MarketDataError
 from app.models import (
     DomainError,
 )
-from app.personal_routes import register as register_personal_routes
-from app.plan_routes import register as register_plan_routes
 from app.plan_worker import PlanWorker
-from app.record_routes import register as register_record_routes
-from app.review_routes import register as register_review_routes
 from app.runtime_store import RuntimeStore
 from app.security import AccessConfig
 from app.security import register as register_security
 from app.storage import Store
-from app.trading_routes import register as register_trading_routes
 from app.views import ValuationCache
 from app.worker import Worker
 
@@ -115,17 +104,7 @@ def create_app(
             status_code=503,
         )
 
-    register_auth_routes(app, auth)
-    register_market_routes(app, engine, auth, display)
-    register_admission_routes(app, engine, auth, Discovery(display.client.source) if display is not None else None)
-    register_trading_routes(app, engine, auth, worker, cache)
-    register_record_routes(app, engine, auth)
-    register_asset_routes(app, engine, auth, worker, plan_worker, cache=cache, display=display)
-    register_personal_routes(app, engine, auth)
-    register_plan_routes(app, engine, auth)
-    register_review_routes(app, engine, auth, worker)
-    register_archive_routes(app, engine, auth)
-    register_analysis_routes(app, engine, auth)
+    register_routes(app, engine, auth, worker, plan_worker, cache=cache, display=display)
 
     frontend = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if frontend.exists():

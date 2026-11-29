@@ -4,16 +4,15 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Query, Response
-
 from app.analysis_models import CashStatement, LedgerPage, LedgerQuery, SnapshotQuery, SnapshotRange
 from app.auth import Auth
 from app.cash_queries import filtered_csv, ledger_page, statement
 from app.engine import Engine
+from app.http_bindings import Depends, Query, Response, Router
 from app.snapshot_queries import snapshot_csv, snapshot_range
 
 
-def register(app: FastAPI, engine: Engine, auth: Auth) -> None:
+def register(app: Router, engine: Engine, auth: Auth) -> None:
     """所有查询保留个人鉴权，不产生账本写入。"""
 
     @app.get("/api/ledger/page", dependencies=[Depends(auth.require)])

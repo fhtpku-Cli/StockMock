@@ -1,14 +1,13 @@
 """启动：uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000。"""
 
-from fastapi import FastAPI, Request, Response
-
 from app.api_models import (
     Ok,
 )
 from app.auth import Auth, Login, SessionView
+from app.http_bindings import Request, Response, Router
 
 
-def register(app: FastAPI, auth: Auth) -> None:
+def register(app: Router, auth: Auth) -> None:
     """注册本模块的个人账户 HTTP 接口。"""
 
     @app.get("/api/auth/session")

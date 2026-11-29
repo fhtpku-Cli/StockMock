@@ -3,14 +3,13 @@
 import logging
 from datetime import UTC, datetime
 
-from fastapi import Depends, FastAPI
-
 from app.activated_registry import RuleProvider
 from app.api_models import (
     ConvertInput,
 )
 from app.auth import Auth
 from app.engine import Engine
+from app.http_bindings import Depends, Router
 from app.marketdata import FxRate
 from app.models import (
     HealthView,
@@ -24,7 +23,7 @@ from app.worker import Worker, gap_summary
 
 
 def register(  # noqa: PLR0913 展示读取源必须显式传入，不从 engine.provider 隐式推断。
-    app: FastAPI,
+    app: Router,
     engine: Engine,
     auth: Auth,
     worker: Worker,

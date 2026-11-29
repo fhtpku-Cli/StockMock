@@ -7,11 +7,10 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import assert_never
 
-from fastapi import Response
-
 from app.analysis_models import DrawdownPoint, SnapshotDrawdown, SnapshotQuery, SnapshotRange
 from app.cash_queries import BEIJING
 from app.composition import percentage, rounded
+from app.http_bindings import Response
 from app.models import State
 from app.personal_models import ValuationSnapshot
 from app.plan_exports import safe_cell

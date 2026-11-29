@@ -5,8 +5,7 @@ import io
 from decimal import Decimal
 from typing import assert_never
 
-from fastapi import Response
-
+from app.http_bindings import Response
 from app.plan_models import Alert, Plan
 
 

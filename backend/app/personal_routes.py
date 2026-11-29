@@ -3,16 +3,15 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import Depends, FastAPI
-
 from app.adjustments import apply_action, receive_dividend, records
 from app.auth import Auth
 from app.engine import Engine
+from app.http_bindings import Depends, Router
 from app.personal_models import Adjustment, AdjustmentInput, PaymentInput, ValuationSnapshot
 from app.snapshots import snapshots
 
 
-def register(app: FastAPI, engine: Engine, auth: Auth) -> None:
+def register(app: Router, engine: Engine, auth: Auth) -> None:
     """归档仅提供读取接口，所有写入校验当前轮次。"""
 
     @app.get("/api/snapshots", dependencies=[Depends(auth.require)])

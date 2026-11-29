@@ -3,12 +3,11 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Query
-
 from app.analysis_models import LedgerPage, LedgerQuery
 from app.auth import Auth
 from app.cash_queries import ledger_page
 from app.engine import Engine
+from app.http_bindings import Depends, Query, Router
 from app.models import Journal, OrderView
 from app.order_views import order_view
 from app.plan_models import Page
@@ -18,7 +17,7 @@ from app.review_queries import RecordQuery
 from app.review_repository import read_context
 
 
-def register(app: FastAPI, engine: Engine, auth: Auth) -> None:
+def register(app: Router, engine: Engine, auth: Auth) -> None:
     """提供超过旧详情五百条的完整访问路径。"""
 
     @app.get("/api/rounds/{round_id}/orders", dependencies=[Depends(auth.require)])

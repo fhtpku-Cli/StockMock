@@ -3,8 +3,6 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Query, Response
-
 from app.activated_registry import RuleProvider
 from app.api_models import (
     HistoryView,
@@ -16,6 +14,7 @@ from app.auth import Auth
 from app.discovery import Discovery, persist_observation
 from app.discovery_models import ObservationInstrument, SearchResult, merge_search, symbol_identity
 from app.engine import Engine
+from app.http_bindings import Depends, Query, Response, Router
 from app.market_session import project
 from app.market_session_models import Market, MarketSessionView
 from app.marketdata_models import Bar, Quote
@@ -77,7 +76,7 @@ def _local_instrument(symbol: str, engine: Engine) -> Instrument | ObservationIn
     raise DomainError("unknown_instrument", "本地不存在该证券", 404)
 
 
-def _register_instruments(app: FastAPI, engine: Engine, auth: Auth, discovery: Discovery) -> None:
+def _register_instruments(app: Router, engine: Engine, auth: Auth, discovery: Discovery) -> None:
     """注册证券目录、搜索及本地精确身份接口。"""
 
     @app.get("/api/instruments/search", dependencies=[Depends(auth.require)])
@@ -94,7 +93,7 @@ def _register_instruments(app: FastAPI, engine: Engine, auth: Auth, discovery: D
         return _local_instrument(symbol, engine)
 
 
-def register(app: FastAPI, engine: Engine, auth: Auth, display: RuleProvider | None = None) -> None:
+def register(app: Router, engine: Engine, auth: Auth, display: RuleProvider | None = None) -> None:
     """注册本模块的个人账户 HTTP 接口。"""
     discovery = Discovery(display.client.source if display is not None else None)
 

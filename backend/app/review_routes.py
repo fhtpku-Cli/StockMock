@@ -4,10 +4,9 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Query, Response
-
 from app.auth import Auth
 from app.engine import Engine
+from app.http_bindings import Depends, Query, Response, Router
 from app.models import State
 from app.order_views import WaitingContext
 from app.plan_alerts import alerts, read_alert
@@ -25,7 +24,7 @@ from app.review_repository import read_context
 from app.worker import Worker
 
 
-def register(app: FastAPI, engine: Engine, auth: Auth, worker: Worker) -> None:
+def register(app: Router, engine: Engine, auth: Auth, worker: Worker) -> None:
     """将提示和复盘筛选保持为独立的 HTTP 责任。"""
     register_workbench(app, engine, auth, worker)
 
@@ -59,7 +58,7 @@ def register(app: FastAPI, engine: Engine, auth: Auth, worker: Worker) -> None:
         return page([r for r in items if query.status in ("all", r.status)], query)
 
 
-def register_workbench(app: FastAPI, engine: Engine, auth: Auth, worker: Worker) -> None:
+def register_workbench(app: Router, engine: Engine, auth: Auth, worker: Worker) -> None:
     """注册新版复盘详情、笔记和工作台接口。"""
 
     @app.get("/api/reviews/page", dependencies=[Depends(auth.require)])
