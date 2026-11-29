@@ -147,3 +147,20 @@ def test_waits_only_for_read_misses_outside_ledger_callbacks() -> None:
     with ledger_callback():
         assert client.history("AAPL") == result
     assert len(transport.requests) == 2
+
+
+def test_evicted_inputs_finish_current_read_and_later_refetch(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 单次读取组合超过缓存时仍须完成；随后重新请求时必须取得已逐出的输入。
+    monkeypatch.setattr("app.marketdata_cloud._CACHE_BYTES", 64)
+    transport = Transport()
+    source = CloudMarketSource(transport.fetch, transport.decode)
+    client = MarketDataClient(source)
+
+    async def run() -> None:
+        first = await source.prepare(lambda: client.history("AAPL"))
+        second = await source.prepare(lambda: client.history("AAPL"))
+        assert first[0].close == second[0].close == 11
+        assert transport.requests.count(SDK_URL) == 2
+        assert len(transport.scripts) == 2
+
+    asyncio.run(run())
