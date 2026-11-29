@@ -8,11 +8,13 @@
 from bridge import market_source
 from app.marketdata import MarketDataClient
 
-trade_source = market_source(self.env.MARKETDATA)
-trade_client = MarketDataClient(trade_source)
-intervals = await trade_source.prepare(lambda: trade_client.intraday(symbol))
+trade_client = MarketDataClient(market_source(self.env.MARKETDATA))
+display_client = MarketDataClient(market_source(self.env.MARKETDATA))
+plan_client = MarketDataClient(market_source(self.env.MARKETDATA))
 ```
 
-交易、展示、计划分别创建一组来源和客户端。每次 `prepare` 只传入可重复执行的只读行情操作，在需要网络或解码时等待后重读。先准备行情，再执行订单写入、成交或调度。需要强制刷新日线时，向 `history` 传入与正式业务读取相同的 `retrieved_not_before`。未准备的同步行情读取返回 `market_data_not_prepared`，调用方按原业务错误路径处理。
+把三个客户端分别交给交易、展示和计划。大多数调用可沿用原同步业务代码。每次缺少行情，Pyodide 的 `run_sync` 只挂起当前调用，等待异步取得该条原始响应或解码结果。请求、游标更新和账本写入均按原顺序执行一次。交易委托按已有幂等记录判断是否需要行情，计划沿用持久游标选取本批标的，启用和搜索按已经取得的候选继续核验。已知回滚、超时和数据源错误继续走原有的业务处理。
+
+所有 `DurableStore.atomic` 和 `snapshot` 回调都应以 `with ledger_callback():` 标记同步账本区间。期间出现冷缓存会立即抛出异常，使写操作回滚；热缓存可直接读取。需要主动预取时可使用 `await source.prepare(lambda: client.intraday(symbol))`，传入仅含只读行情的函数。普通 CPython 和没有配置等待函数的环境仍使用显式预取。
 
 私有 `POST /read` 接收 `url` 和 `limit`，成功时返回原始二进制。普通行情限 1 MB，证券发现限 2 MB。私有 `POST /decode` 接收 Python 已验证并提取的 `script`，成功时返回日线 JSON。两者失败时返回含稳定错误码 `code` 和原因 `detail` 的 JSON。

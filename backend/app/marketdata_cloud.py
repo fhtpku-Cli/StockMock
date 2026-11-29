@@ -4,21 +4,48 @@ from __future__ import annotations
 
 from asyncio import Lock
 from collections import OrderedDict
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import monotonic
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol
 
 from app.marketdata_daily import SDK_URL, decoder_script, extract_decoder
 from app.marketdata_models import MarketDataError
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Generator
 
 _MAX_ENTRIES: Final = 256
 _MAX_DECODED: Final = 32
 _MAX_OUTPUT: Final = 1_000_000
+
+
+_IN_LEDGER_CALLBACK: Final = ContextVar("in_ledger_callback", default=False)
+
+
+@contextmanager
+def ledger_callback() -> Generator[None]:
+    """在账本同步读写回调内禁止行情 I/O，避免破坏事务原子性或快照一致性。"""
+    token = _IN_LEDGER_CALLBACK.set(True)
+    try:
+        yield
+    finally:
+        _IN_LEDGER_CALLBACK.reset(token)
+
+
+def _allow_market_io() -> None:
+    if _IN_LEDGER_CALLBACK.get():
+        raise RuntimeError("同步账本回调禁止等待行情")
+
+
+class WaitForMarket(Protocol):
+    """运行时可从同步业务栈等待一个只读行情操作。"""
+
+    def __call__[T](self, operation: Awaitable[T], /) -> T:
+        """仅挂起当前调用栈，不重放调用方。"""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,20 +72,24 @@ class CloudMarketSource:
     """用私有服务执行 I/O；prepare 只能包装可重复调用的只读行情操作。"""
 
     def __init__(
-        self, fetch_bytes: Callable[[str, int], Awaitable[bytes]], decode_script: Callable[[str], Awaitable[str]]
+        self,
+        fetch_bytes: Callable[[str, int], Awaitable[bytes]],
+        decode_script: Callable[[str], Awaitable[str]],
+        *,
+        wait: WaitForMarket | None = None,
     ) -> None:
         """在交易、展示和计划分别构造实例，限定错误、原始响应与解码结果的可见范围。"""
         self._fetch: Callable[[str, int], Awaitable[bytes]] = fetch_bytes
         self._evaluate: Callable[[str], Awaitable[str]] = decode_script
+        self._wait: WaitForMarket | None = wait
         self._lock: Lock = Lock()
         self._reads: OrderedDict[str, tuple[float, datetime, bytes | MarketDataError]] = OrderedDict()
-        self._decoded: OrderedDict[str, tuple[_Decode, str | MarketDataError]] = OrderedDict()
+        self._decoded: OrderedDict[str, tuple[_Decode, str | MarketDataError, float]] = OrderedDict()
         self._fresh: ContextVar[set[str] | None] = ContextVar("fresh_market_reads", default=None)
 
     async def prepare[T](self, read: Callable[[], T]) -> T:
         """解析器请求的每个数据源只在未命中时读取，重试只读函数直至解析完成。"""
         async with self._lock:
-            self._decoded = OrderedDict((k, v) for k, v in self._decoded.items() if isinstance(v[1], str))
             token = self._fresh.set(set())
             try:
                 while True:
@@ -86,22 +117,29 @@ class CloudMarketSource:
                     raise MarketDataError(value.code, value.detail)
                 if boundary is None or retrieved_at >= boundary or (fresh is not None and url in fresh):
                     return value, retrieved_at
+        _allow_market_io()
         if fresh is None:
-            raise MarketDataError("market_data_not_prepared", "行情尚未取得")
+            return self._prepare_missing(lambda: self.load(url, ttl, limit, boundary))
         raise _PendingError(_Read(url, ttl, limit))
 
     def decode(self, raw: bytes, sdk: bytes, symbol: str) -> str:
         """仅复用与原始载荷和 SDK 完全对应的沙箱结果。"""
         work = _Decode(symbol, raw, sdk)
         entry = self._decoded.get(symbol)
-        if entry is not None and entry[0] == work:
+        if entry is not None and entry[0] == work and (isinstance(entry[1], str) or entry[2] > monotonic()):
             value = entry[1]
             if isinstance(value, MarketDataError):
                 raise MarketDataError(value.code, value.detail)
             return value
+        _allow_market_io()
         if self._fresh.get() is None:
-            raise MarketDataError("market_data_not_prepared", "日线尚未解码")
+            return self._prepare_missing(lambda: self.decode(raw, sdk, symbol))
         raise _PendingError(work)
+
+    def _prepare_missing[T](self, read: Callable[[], T]) -> T:
+        if self._wait is None:
+            raise MarketDataError("market_data_not_prepared", "行情尚未取得")
+        return self._wait(self.prepare(read))
 
     async def _download(self, work: _Read) -> None:
         ttl = work.ttl
@@ -130,7 +168,7 @@ class CloudMarketSource:
                 value = MarketDataError("invalid_daily_decoded", "解码结果不是有界 JSON")
         except MarketDataError as error:
             value = MarketDataError(error.code, error.detail)
-        self._decoded[work.symbol] = (work, value)
+        self._decoded[work.symbol] = (work, value, monotonic() + 15)
         self._decoded.move_to_end(work.symbol)
         if len(self._decoded) > _MAX_DECODED:
             _ = self._decoded.popitem(last=False)

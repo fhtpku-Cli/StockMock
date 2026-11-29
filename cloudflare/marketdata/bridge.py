@@ -2,6 +2,8 @@
 
 import json
 
+from pyodide.ffi import run_sync
+
 from app.marketdata_cloud import CloudMarketSource
 from app.marketdata_models import MarketDataError
 
@@ -32,4 +34,4 @@ def market_source(binding):
     async def decode_script(script):
         return (await call("decode", {"script": script})).decode("utf-8")
 
-    return CloudMarketSource(fetch_bytes, decode_script)
+    return CloudMarketSource(fetch_bytes, decode_script, wait=run_sync)

@@ -8,7 +8,7 @@ from typing import final
 import pytest
 
 from app.marketdata import MarketDataClient, MarketDataError
-from app.marketdata_cloud import CloudMarketSource
+from app.marketdata_cloud import CloudMarketSource, ledger_callback
 from app.marketdata_daily import SDK_URL
 from tests.test_marketdata_daily import sdk_fixture
 from tests.test_marketdata_reference import quote_raw
@@ -109,3 +109,18 @@ def test_cloud_oversize_and_http_status_are_preserved(monkeypatch: pytest.Monkey
         assert len(transport.requests) == 2
 
     asyncio.run(run())
+
+
+def test_waits_only_for_read_misses_outside_ledger_callbacks() -> None:
+    transport = Transport()
+    source = CloudMarketSource(transport.fetch, transport.decode, wait=asyncio.run)
+    client = MarketDataClient(source)
+    with ledger_callback(), pytest.raises(RuntimeError, match="同步账本回调禁止等待行情"):
+        _ = client.history("AAPL")
+    assert transport.requests == []
+    result = client.history("AAPL")
+    assert len(transport.requests) == 2
+    assert len(transport.scripts) == 1
+    with ledger_callback():
+        assert client.history("AAPL") == result
+    assert len(transport.requests) == 2
