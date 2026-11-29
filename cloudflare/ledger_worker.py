@@ -7,6 +7,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from io import BytesIO
 from urllib.parse import urlsplit
 
 from workers import DurableObject, Response
@@ -64,16 +65,16 @@ async def read_body(request, limit):
     if not request.body:
         return b""
     reader = request.body.getReader()
-    data = bytearray()
+    data = BytesIO()
     try:
         while True:
             part = await reader.read()
             if part.done:
-                return bytes(data)
-            if len(data) + part.value.byteLength > limit:
+                return data.getvalue()
+            if data.tell() + part.value.byteLength > limit:
                 await reader.cancel()
                 raise BodyTooLarge
-            data.extend(part.value.to_bytes())
+            data.write(part.value.to_bytes())
     finally:
         reader.releaseLock()
 
