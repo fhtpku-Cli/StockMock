@@ -6,6 +6,7 @@ from .backup_diagnostics import FailureContext
 import re
 import subprocess
 import tarfile
+import tempfile
 import tomllib
 from pathlib import Path, PurePosixPath
 from pydantic import BaseModel, ConfigDict
@@ -66,9 +67,24 @@ def paired_frontend(root: Path, revision: str) -> None:
 
 
 def archive(root: Path, destination: Path, head: str) -> None:
-    with destination.open("xb") as stream:
+    # 唯一支持的文档别名仅从该提交读取，归档和检查仍只接受普通文件及目录。
+    tree = git(root, ["ls-tree", head, "--", "AGENTS.md", "CLAUDE.md"]).splitlines()
+    with tempfile.TemporaryDirectory() as tmp, destination.open("xb") as stream:
+        options: list[str] = []
+        paths: list[str] = []
+        if (
+            any(line.startswith(b"120000 blob ") and line.endswith(b"\tCLAUDE.md") for line in tree)
+            and any(
+                line.startswith((b"100644 blob ", b"100755 blob ")) and line.endswith(b"\tAGENTS.md") for line in tree
+            )
+            and git(root, ["show", f"{head}:CLAUDE.md"]) == b"AGENTS.md"
+        ):
+            alias = Path(tmp) / "CLAUDE.md"
+            _ = alias.write_bytes(git(root, ["show", f"{head}:AGENTS.md"]))
+            options = [f"--add-file={alias}"]
+            paths = ["--", ".", ":(top,exclude)CLAUDE.md"]
         _ = subprocess.run(
-            ["git", "-C", str(root), "archive", "--format=tar", head],
+            ["git", "-C", str(root), "archive", "--format=tar", *options, head, *paths],
             stdout=stream,
             stderr=subprocess.PIPE,
             check=True,
