@@ -257,9 +257,9 @@ class Worker:
         if not processing_failed:
             self._record_success(completed)
 
-    def _active_symbols(self, now: datetime) -> set[str] | None:
+    def _active_symbols(self, now: datetime) -> dict[str, None] | None:
         try:
-            symbols = {o.symbol for o in self.engine.store.read().orders if o.status in ACTIVE}
+            symbols = dict.fromkeys(o.symbol for o in self.engine.store.read().orders if o.status in ACTIVE)
         except (DomainError, OperationalError) as error:
             self.view = WorkerView(last_run=now, status="账户暂不可读，下轮重试")
             self.failures = MappingProxyType(self.failed_since.copy())

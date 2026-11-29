@@ -145,12 +145,15 @@ def test_crash_between_two_symbols_replays_only_uncommitted_trade(
         Worker(engine, runtime, clock=read_time).tick()
     partial = engine.store.read()
     assert sorted(o.status for o in partial.orders) == ["accepted", "filled"]
+    assert partial.orders[0].status == "filled"
+    assert [entry.order_id for entry in partial.ledger] == [orders[0].id] * 2
     assert len(partial.ledger) == 2
     assert not engine.store.snapshot(lambda c: c.execute("SELECT * FROM worker_heartbeat").fetchall())
     monkeypatch.setattr(Engine, "process", original)
     Worker(engine, RuntimeStore(Store(engine.store)), clock=read_time).tick()
     final = engine.store.read()
     assert [(o.id, o.status) for o in final.orders] == [(o.id, "filled") for o in orders]
+    assert [entry.order_id for entry in final.ledger] == [orders[0].id] * 2 + [orders[1].id] * 2
     assert len(final.ledger) == 4
     assert final.ledger[:2] == partial.ledger
     assert {lot.symbol: lot.quantity for lot in final.lots} == dict.fromkeys(quotes, 100)
