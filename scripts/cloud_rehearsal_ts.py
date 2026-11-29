@@ -19,9 +19,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-sys.path.insert(
-    0, str(Path(__file__).resolve().parents[1] / "probes/cloudflare-replay")
-)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "probes/cloudflare-replay"))
 from run import (
     Record,
     Replay,
@@ -63,9 +61,7 @@ def workerd(directory):
         "workers_dev": False,
         "preview_urls": False,
         "observability": {"enabled": False},
-        "durable_objects": {
-            "bindings": [{"name": "REPLAY", "class_name": "Rehearsal"}]
-        },
+        "durable_objects": {"bindings": [{"name": "REPLAY", "class_name": "Rehearsal"}]},
         "migrations": [{"tag": "v1", "new_sqlite_classes": ["Rehearsal"]}],
     }
     write(directory / "wrangler.json", config)
@@ -160,9 +156,7 @@ def input_data(args, store):
         return previous["configuration"], previous["initial"], previous["frames"]
     config = {
         "rules": [rule.model_dump(mode="json") for rule in catalog_rules()],
-        "paused": sorted(
-            filter(None, os.environ.get("PAPER_PAUSED_SYMBOLS", "").split(","))
-        ),
+        "paused": sorted(filter(None, os.environ.get("PAPER_PAUSED_SYMBOLS", "").split(","))),
     }
     if args.mode == "record":
         initial = args.initial.read_text()
@@ -183,9 +177,7 @@ def input_data(args, store):
         datetime.fromisoformat(frames[0]["at"]),
     )
     # 第一轮消费时间晚于取得时间，证明成交凭据保留来源原时刻。
-    frames[0]["at"] = (
-        datetime.fromisoformat(frames[0]["at"]) + timedelta(seconds=2)
-    ).isoformat()
+    frames[0]["at"] = (datetime.fromisoformat(frames[0]["at"]) + timedelta(seconds=2)).isoformat()
     return config, export_ledger(store), frames
 
 
@@ -333,23 +325,14 @@ def run_replay(args, output):
             py_alerts = drop_new_ids(expected["alerts"], original_alerts, py_alerts)
             ts_alerts = drop_new_ids(actual["alerts"], original_alerts, ts_alerts)
             for snapshot in (expected, actual):
-                snapshot["fees"] = [
-                    row for row in snapshot["ledger"] if row.get("kind") == "fee"
-                ]
+                snapshot["fees"] = [row for row in snapshot["ledger"] if row.get("kind") == "fee"]
             if expected.keys() != actual.keys():
                 raise ValueError("回放结果类别不一致")
-            checks = {
-                k: canonical(v, k) == canonical(actual[k], k)
-                for k, v in expected.items()
-            }
+            checks = {k: canonical(v, k) == canonical(actual[k], k) for k, v in expected.items()}
             if not all(checks.values()):
                 write(
                     output / f"difference-{i + 1}.json",
-                    {
-                        k: {"python": expected[k], "typescript": actual[k]}
-                        for k, v in checks.items()
-                        if not v
-                    },
+                    {k: {"python": expected[k], "typescript": actual[k]} for k, v in checks.items() if not v},
                 )
             history.append(checks)
             if args.mode == "synthetic":
@@ -366,10 +349,7 @@ def run_replay(args, output):
                 Decimal("-1230.00"),
                 Decimal("-0.62"),
             ]
-            assert (
-                state.cash["CNY"] == Decimal("998769.38")
-                and sum(lot.quantity for lot in state.lots) == 100
-            )
+            assert state.cash["CNY"] == Decimal("998769.38") and sum(lot.quantity for lot in state.lots) == 100
             assert {a["condition"] for a in expected["alerts"]} == {
                 "target",
                 "review_due",
