@@ -25,9 +25,7 @@ class ReadOnlyDatabase:
         self.path = path.resolve(strict=True)
 
     def snapshot[T](self, operation: Callable[[Connection], T]) -> T:
-        with closing(
-            sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)
-        ) as conn:
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as conn:
             _ = conn.execute("BEGIN")
             return operation(conn)
 
@@ -45,13 +43,7 @@ def publish(output: Path, build: Callable[[Path], None]) -> None:
 
 def download(base_url: str, credential: str) -> str:
     address = urlsplit(base_url)
-    if (
-        address.scheme != "https"
-        or not address.netloc
-        or address.username
-        or address.query
-        or address.fragment
-    ):
+    if address.scheme != "https" or not address.netloc or address.username or address.query or address.fragment:
         raise ValueError("导出地址必须是 HTTPS 站点")
     request = urllib.request.Request(
         base_url.rstrip("/") + "/_maintenance/export",
@@ -70,9 +62,7 @@ def download(base_url: str, credential: str) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="导出、恢复及逐表核对 StockMock 云端备份"
-    )
+    parser = argparse.ArgumentParser(description="导出、恢复及逐表核对 StockMock 云端备份")
     commands = parser.add_subparsers(dest="action", required=True)
     for action in ("export", "restore", "compare"):
         sub = commands.add_parser(action)

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import worker, { BUSINESS_BODY_LIMIT } from "./index.mjs";
+import worker from "./index.mjs";
+
+const BUSINESS_BODY_LIMIT = 128 * 1024;
 
 const origin = "https://paper.example";
 function environment() {

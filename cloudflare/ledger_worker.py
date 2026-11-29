@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -21,6 +22,31 @@ from app.worker import Worker
 from bridge import market_source
 from durable_store import DurableStore
 from ledger_transfer import export_ledger, parse_ledger, restore_tables
+
+
+class BodyTooLarge(ValueError):
+    pass
+
+
+async def read_body(request, limit):
+    size = request.headers.get("Content-Length")
+    if size and size.isdecimal() and int(size) > limit:
+        raise BodyTooLarge
+    if not request.body:
+        return b""
+    reader = request.body.getReader()
+    data = bytearray()
+    try:
+        while True:
+            part = await reader.read()
+            if part.done:
+                return bytes(data)
+            if len(data) + part.value.byteLength > limit:
+                await reader.cancel()
+                raise BodyTooLarge
+            data.extend(part.value.to_bytes())
+    finally:
+        reader.releaseLock()
 
 
 def reply(status, message):
@@ -57,7 +83,10 @@ class Ledger(DurableObject):
         )
 
     def _maintenance(self):
-        return self._setting("mode") != "active"
+        return self._externally_held() or self._setting("mode") != "active"
+
+    def _externally_held(self):
+        return getattr(self.env, "HOLD_WRITES", "0") == "1"
 
     def _assemble(self):
         if self.router is not None:
@@ -93,21 +122,39 @@ class Ledger(DurableObject):
             path = urlsplit(request.url).path
             if path.startswith("/_maintenance/"):
                 return await self._manage(request, path)
-            if self._maintenance() and (request.method, path) not in {
-                ("GET", "/api/auth/session"),
-                ("POST", "/api/auth/login"),
-                ("POST", "/api/auth/logout"),
-                ("GET", "/api/orders"),
-            }:
+            if self._externally_held():
+                return reply(503, "账户恢复中")
+            detail = request.method == "GET" and re.fullmatch(
+                r"/api/rounds/[0-9a-fA-F-]{36}", path
+            )
+            if (
+                self._maintenance()
+                and (request.method, path)
+                not in {
+                    ("GET", "/api/auth/session"),
+                    ("POST", "/api/auth/login"),
+                    ("POST", "/api/auth/logout"),
+                    ("GET", "/api/orders"),
+                    ("GET", "/api/rounds"),
+                }
+                and not detail
+            ):
                 return reply(503, "账户维护中，请稍后重试")
             self._assemble()
-            status, headers, body = self.router.dispatch(
+            prepared = self.router.prepare(
                 request.method,
                 request.url,
                 dict(request.headers),
-                await request.bytes(),
                 client_ip=request.headers.get("CF-Connecting-IP") or "unknown",
             )
+            try:
+                status, headers, body = (
+                    prepared(await read_body(request, 128 * 1024))
+                    if callable(prepared)
+                    else prepared
+                )
+            except BodyTooLarge:
+                return reply(413, "请求内容过长")
             return Response(body, status=status, headers=headers)
 
     async def _manage(self, request, path):
@@ -137,10 +184,24 @@ class Ledger(DurableObject):
                 }
             )
         if path.endswith("/enable"):
-            self.store.atomic(lambda c: self._save(c, "mode", "maintenance"))
+
+            def hold(conn):
+                self._save(conn, "mode", "maintenance")
+                if self._externally_held():
+                    conn.execute("DELETE FROM runtime_sessions")
+                    if key := getattr(self.env, "STOCKMOCK_IMPORT_KEY", None):
+                        self._save(
+                            conn, "import:" + sha256(key.encode()).hexdigest(), "used"
+                        )
+
+            RuntimeStore(self.store)
+            self.store.atomic(hold)
+            self.router = None
             await self.ctx.storage.deleteAlarm()
             return reply(200, "维护已开启")
         if path.endswith("/disable"):
+            if self._externally_held():
+                return reply(409, "恢复期间已停写")
             self._assemble()
             await self.ctx.storage.setAlarm(int(time.time() * 1000) + 60_000)
             self.store.atomic(lambda c: self._save(c, "mode", "active"))
@@ -155,11 +216,15 @@ class Ledger(DurableObject):
             )
         if not self._maintenance():
             return reply(409, "请先开启维护")
+        if self._externally_held():
+            return reply(409, "时间点恢复期间暂停导入")
         consumed = "import:" + sha256(secret.encode()).hexdigest()
         if self._setting(consumed) is not None:
             return reply(409, "导入凭据已使用")
         try:
-            tables = parse_ledger((await request.bytes()).decode("utf-8"))
+            tables = parse_ledger(
+                (await read_body(request, 4 * 1024 * 1024)).decode("utf-8")
+            )
             RuntimeStore(self.store)
 
             def restore(conn):
@@ -169,6 +234,8 @@ class Ledger(DurableObject):
                 self._save(conn, consumed, "used")
 
             self.store.atomic(restore)
+        except BodyTooLarge:
+            return reply(413, "当前导入接口一次最多接收 4 MiB，请保留原账本")
         except (ValueError, DatabaseError):
             return reply(422, "账本内容或结构不符，导入已撤销")
         self.router = None

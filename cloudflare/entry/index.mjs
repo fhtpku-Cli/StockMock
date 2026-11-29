@@ -9,7 +9,7 @@ function error(code, message, status) {
 }
 
 // 最长日记为 10,000 字符，Unicode 代理对按 JSON 转义后最多占 120,000 字节。
-export const BUSINESS_BODY_LIMIT = 128 * 1024;
+const BUSINESS_BODY_LIMIT = 128 * 1024;
 
 // 仅提前拒绝已知受保护的写接口；登录、登出和未知路径仍沿用应用的响应。
 const protectedPosts = new Set([

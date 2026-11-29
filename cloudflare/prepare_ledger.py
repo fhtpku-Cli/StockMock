@@ -23,11 +23,10 @@ def main() -> None:
     for name in ("durable_store.py", "ledger_transfer.py", "ledger_worker.py"):
         shutil.copyfile(source / name, target / "src" / name)
     shutil.copyfile(source / "marketdata" / "bridge.py", target / "src" / "bridge.py")
-    if (source / "http").is_dir():
-        http = target / "src" / "cloudflare" / "http"
-        http.mkdir(parents=True)
-        for path in (source / "http").glob("*.py"):
-            shutil.copyfile(path, http / path.name)
+    http = target / "src" / "cloudflare" / "http"
+    http.mkdir(parents=True)
+    for name in ("router.py", "parameters.py"):
+        shutil.copyfile(source / "http" / name, http / name)
     shutil.copyfile(source / "pyproject.toml", target / "pyproject.toml")
     config = {
         "name": f"stockmock-ledger-{args.site}",
@@ -49,7 +48,7 @@ def main() -> None:
         "r2_buckets": [
             {"binding": "BACKUPS", "bucket_name": f"stockmock-backups-{args.site}"}
         ],
-        "observability": {"enabled": True, "logs": {"invocation_logs": False}},
+        "observability": {"enabled": False},
     }
     (target / "wrangler.jsonc").write_text(json.dumps(config, indent=2) + "\n")
 
