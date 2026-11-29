@@ -56,6 +56,8 @@ class ActivatedRegistry:
                 pending = Future[Instrument]()
                 self.pending[symbol] = pending
         if not owner:
+            if discovery.source is not None:
+                return discovery.source.wait_for_shared(pending)
             return pending.result()
         try:
             result = self._activate(symbol, discovery)

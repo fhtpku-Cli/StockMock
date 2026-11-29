@@ -3,9 +3,13 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from app.discovery_models import ObservationInstrument
+from app.instrument_registry import CATALOG_RULES
+from app.marketdata_models import MarketDataError
 from app.plan_models import PlanInput
 from app.plans import create_plan
 from ledger_worker import Ledger as ApplicationLedger
@@ -96,6 +100,32 @@ class Ledger(ApplicationLedger):
             self.store.atomic(fund)
             self.worker.engine.provider = Waiting(self)
             return Response("ready")
+        if route.startswith("/_fixture/admission/"):
+            registry = self.worker.engine.registry
+            activate = registry._activate
+            original = next(rule for rule in CATALOG_RULES if rule.symbol == "600519.SS")
+            rule = original.model_copy(update={"symbol": "600000.SS", "provider_code": "sh600000"})
+            item = ObservationInstrument(
+                **rule.model_dump(include={"symbol", "name", "market", "currency", "kind", "provider_code"})
+            )
+            fail = route.endswith("/fail")
+
+            def verify(symbol, discovery):
+                nonlocal fail
+                self.source_calls += 1
+                self.entered = True
+                run_sync(asyncio.wait_for(self.release.wait(), timeout=12))
+                if fail:
+                    fail = False
+                    raise MarketDataError("network_error", "受控准入来源失败")
+                with (
+                    patch.object(discovery, "lookup", return_value=item),
+                    patch("app.activated_registry.verify_candidate", return_value=rule),
+                ):
+                    return activate(symbol, discovery)
+
+            registry._activate = verify
+            return Response("ready")
         if route == "/_fixture/plan":
             engine = self.worker.engine
             engine.clock = lambda: NOW
@@ -120,7 +150,16 @@ class Ledger(ApplicationLedger):
             return Response("released")
         if route == "/_fixture/status":
             status = [o.status for o in self.store.read().orders]
-            return Response.from_json({"entered": self.entered, "orders": status, "source_calls": self.source_calls})
+            return Response.from_json(
+                {
+                    "entered": self.entered,
+                    "orders": status,
+                    "source_calls": self.source_calls,
+                    "activated": self.store.snapshot(
+                        lambda conn: conn.execute("SELECT COUNT(*) FROM activated_instruments").fetchone()[0]
+                    ),
+                }
+            )
         return Response("missing", status=404)
 
 

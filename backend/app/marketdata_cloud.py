@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from asyncio import Lock
+from asyncio import Lock, shield, wrap_future
 from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -18,6 +18,7 @@ from app.marketdata_models import MarketDataError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator
+    from concurrent.futures import Future
 
 _MAX_ENTRIES: Final = 256
 _MAX_DECODED: Final = 32
@@ -149,6 +150,17 @@ class CloudMarketSource:
         if self._fresh.get() is None:
             return self._prepare_missing(lambda: self.decode(raw, sdk, symbol))
         raise _PendingError(work)
+
+    def wait_for_shared[T](self, future: Future[T]) -> T:
+        """重复准入只挂起本次请求，首个核验可继续完成或失败。"""
+        _allow_market_io()
+        if self._wait is None:
+            raise MarketDataError("market_data_not_prepared", "行情尚未取得")
+
+        async def shared_result() -> T:
+            return await shield(wrap_future(future))
+
+        return self._wait(shared_result())
 
     def _prepare_missing[T](self, read: Callable[[], T]) -> T:
         if self._wait is None:
