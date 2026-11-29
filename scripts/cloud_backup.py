@@ -3,21 +3,25 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 import tempfile
 import urllib.request
 from collections.abc import Callable
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cloudflare"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.sql import Connection
 from app.storage import Store
 from ledger_transfer import export_ledger, parse_ledger, restore_ledger
+from scripts.backup_runtime import database
 
 
 class ReadOnlyDatabase:
@@ -39,6 +43,38 @@ def publish(output: Path, build: Callable[[Path], None]) -> None:
         build(scratch)
         scratch.chmod(0o600)
         os.link(scratch, output)
+
+
+def recover(payload: str, target: Path) -> None:
+    counts = {table.table: table.count for table in parse_ledger(payload)}
+
+    def build(path: Path) -> None:
+        restore_ledger(Store(path), payload)
+        with closing(sqlite3.connect(path)) as conn:
+            if conn.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+                raise ValueError("恢复副本未完成 SQLite 合并")
+        path.chmod(0o600)
+        if database(path.resolve()) != counts:
+            raise ValueError("恢复副本业务表行数不符")
+
+    publish(target, build)
+
+
+def collect(url: str, directory: Path) -> None:
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink() or directory.stat().st_mode & 0o077:
+        raise ValueError("请指定仅本人可访问的备份目录")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    recover(download(url, os.environ["STOCKMOCK_BACKUP_KEY"]), directory / f"stockmock-cloud-{stamp}.sqlite3")
+    copies = sorted(
+        path
+        for path in directory.iterdir()
+        if re.fullmatch(r"stockmock-cloud-\d{8}T\d{12}Z\.sqlite3", path.name)
+        and path.is_file()
+        and not path.is_symlink()
+    )
+    for old in copies[:-10]:
+        old.unlink(missing_ok=True)
 
 
 def download(base_url: str, credential: str) -> str:
@@ -71,6 +107,9 @@ def main() -> None:
     pull = commands.add_parser("download")
     pull.add_argument("url")
     pull.add_argument("target", type=Path)
+    archive = commands.add_parser("collect", help="下载并核对 SQLite 副本，专用目录保留最近十份")
+    archive.add_argument("url")
+    archive.add_argument("directory", type=Path)
     args = parser.parse_args()
     if args.action == "compare":
         left = {t.table: t for t in parse_ledger(args.source.read_text())}
@@ -80,16 +119,10 @@ def main() -> None:
         print("12 张业务表、行序与索引一致")
         return
     if args.action == "restore":
-        payload = args.source.read_text()
-
-        def build(path: Path) -> None:
-            restore_ledger(Store(path), payload)
-            with closing(sqlite3.connect(path)) as conn:
-                _ = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
-                if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                    raise ValueError("恢复后的 SQLite 完整性检查失败")
-
-        publish(args.target, build)
+        recover(args.source.read_text(), args.target)
+        return
+    if args.action == "collect":
+        collect(args.url, args.directory)
         return
     payload = (
         export_ledger(ReadOnlyDatabase(args.source))

@@ -26,6 +26,8 @@ jobs:
         run: uv sync --frozen
       - name: 运行行为测试
         run: uv run --frozen python -m pytest
+      - name: 对照云端轻量路由与现有业务接口
+        run: PYTHONPATH="$PWD:$PWD/.." uv run --frozen python -m pytest ../cloudflare/http
       - name: 验证后台工具隔离行为
         run: uv run --frozen python ../scripts/test_service.py
       - name: 验证成套备份工具
@@ -62,5 +64,7 @@ jobs:
         run: bun install --frozen-lockfile
       - name: 运行单元测试
         run: bun run test
+      - name: 验证云端网页入口与请求体上限
+        run: node --test ../cloudflare/entry/entry.test.mjs
       - name: 检查类型并构建
         run: bun run build

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import secrets
 import shutil
 from pathlib import Path
 
@@ -11,7 +12,7 @@ def main() -> None:
         description="组装云端账本，只纳入应用代码和指定依赖"
     )
     parser.add_argument("target", type=Path)
-    parser.add_argument("--site", choices=("staging", "production"), default="staging")
+    parser.add_argument("--site", choices=("staging", "rehearsal", "production"), default="staging")
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
     target = args.target.resolve()
@@ -41,7 +42,7 @@ def main() -> None:
             {
                 "binding": "MARKETDATA",
                 "service": "stockmock-marketdata-test"
-                if args.site == "staging"
+                if args.site != "production"
                 else "stockmock-marketdata",
             }
         ],
@@ -50,6 +51,10 @@ def main() -> None:
         ],
         "observability": {"enabled": False},
     }
+    if args.site == "rehearsal":
+        config["name"] = "stockmock-ledger-rehearsal-" + secrets.token_hex(5)
+        config["vars"] = {"DAILY_BACKUP": "off"}
+        del config["r2_buckets"]
     (target / "wrangler.jsonc").write_text(json.dumps(config, indent=2) + "\n")
 
 

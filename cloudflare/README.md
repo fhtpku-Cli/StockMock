@@ -1,0 +1,41 @@
+# 云端账本的组装与恢复
+
+迁移进度与放行结论见 [CURRENT_TASK.md](../CURRENT_TASK.md)。生产切换前，Mac 服务继续负责个人账户。下列命令在迁移工作区根目录执行，组装产物和备份保存在仅本人可访问的目录。
+
+## 测试站
+
+1. 用 `backend/.venv/bin/python cloudflare/prepare_ledger.py .omo/staging-ledger --site staging` 将当前分支的业务模块和私有账本组装到新目录。测试站、生产站分别组装。两者使用不同的 Worker、SQLite 命名空间、R2 桶和密钥。
+2. 在 `cloudflare/marketdata` 运行 `npm ci`，使用该目录的 Wrangler 配置组装私有行情服务。在 `frontend` 运行 `bun install --frozen-lockfile` 和 `bun run build`。入口配置与静态资源的对应关系见[网页入口说明](entry/README.md)。
+3. 云端每日备份使用私有 R2 Standard 桶。测试站桶名为 `stockmock-backups-staging`，生产为 `stockmock-backups-production`。为 `ledger/` 设置 30 天到期的生命周期规则并回读确认。桶只供账本绑定访问。
+4. 给私有账本分别配置应用密码 `PAPER_PASSWORD`、维护控制密钥 `STOCKMOCK_MAINTENANCE_KEY`、只读导出密钥 `STOCKMOCK_BACKUP_KEY`。只有导入期间需要独立的 `STOCKMOCK_IMPORT_KEY`。成功导入即使该值失效，完成演练后从 Worker 配置删除该密钥。配置文件中不得保存这些值。
+5. 入口使用本环境的精确 HTTPS 地址，并将 `LEDGER` 绑定到本环境的私有脚本。首次创建的账本处于维护状态。启用前核对站点来源、绑定、账户归属和备份桶，使用合成账户完成集成验证。
+
+## 导出与恢复
+
+所有维护请求均经 HTTPS 入口进入同一本人账本，使用相应的 Bearer 密钥。表内容、完整回执、余额和凭据只保存在私有目录。
+
+| 请求 | 所需凭据 | 用途 |
+| --- | --- | --- |
+| `GET /_maintenance/status` | 维护 | 查看维护状态和下次闹钟 |
+| `POST /_maintenance/enable` | 维护 | 停写并取消闹钟 |
+| `GET /_maintenance/export` | 导出 | 从同一快照读取 12 张业务表，保留原行序和索引定义 |
+| `POST /_maintenance/import` | 本次导入 | 维护期间以原始 UTF-8 JSONL 为请求体导入，成功才消耗密钥 |
+| `POST /_maintenance/disable` | 维护 | 开放账本并登记下次闹钟 |
+
+当前流式导入上限为 4 MiB。演练时以实际导出字节数核对；超出时服务器返回 413，须先完成更大账本的导入和整实例内存验证。结构、行数、唯一约束或恢复后核对失败时整笔事务撤销。成功后清空会话、限流与后台轮询状态，并在下一次请求重新装配交易引擎。
+
+本机常用命令如下。恢复使用新文件名，并沿用现有成套备份工具中的完整性和业务表行数检查。
+
+```sh
+backend/.venv/bin/python scripts/cloud_backup.py export "$SOURCE_DB" "$SOURCE_JSONL"
+backend/.venv/bin/python scripts/cloud_backup.py download "$SITE_URL" "$CLOUD_JSONL"
+backend/.venv/bin/python scripts/cloud_backup.py compare "$SOURCE_JSONL" "$CLOUD_JSONL"
+backend/.venv/bin/python scripts/cloud_backup.py restore "$CLOUD_JSONL" "$NEW_SQLITE"
+backend/.venv/bin/python scripts/cloud_backup.py collect "$SITE_URL" "$PRIVATE_BACKUP_DIR"
+```
+
+`download` 和 `collect` 从进程环境读取导出密钥。`collect` 只在专用私有目录管理其命名的副本，成功下载、重建和校验后保留最新 10 份。正式切换时另用项目原有 `scripts/backup.py create` 保存正式数据库、配置、密码、源码与静态资源的成套包。
+
+**时间点恢复。** 先在 Worker 部署配置设置 `HOLD_WRITES=1`，验证业务请求返回 503，再执行平台恢复。此开关位于被回拨的数据库之外，闹钟和 Cron 也会检查。在恢复目标实例上调用 `/_maintenance/enable`，撤销历史会话并使当时配置的导入密钥失效。撤下该密钥，确认数据库仍处于维护状态，再解除外部停写。在维护状态登录，通过 `GET /api/rounds` 取得当前轮次，再以 `GET /api/rounds/{round_id}` 核对余额、最近委托并逐表比对。全部核对通过后才开放写入。
+
+**正式副本演练。** `--site rehearsal` 生成随机命名的私有账本，关闭持久日志、移除 R2 绑定并关闭每日导出。将已验收的测试入口临时绑定此命名空间，在导入前用合成数据核对归属。演练结束后先停写再清除本次创建的 Worker 和命名空间，回读账号资源清单，检查测试桶与临时文件。生产切换须在休市且无活动委托时进行，全程保持一个写入方。上云或回退时均在开放目标前核对 12 张表、5 个索引、最后委托和各币种余额。
