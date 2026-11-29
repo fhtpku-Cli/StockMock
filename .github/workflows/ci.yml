@@ -26,8 +26,8 @@ jobs:
         run: uv sync --frozen
       - name: 运行行为测试
         run: uv run --frozen python -m pytest
-      - name: 对照云端轻量路由与现有业务接口
-        run: PYTHONPATH="$PWD:$PWD/.." uv run --frozen python -m pytest ../cloudflare/http
+      - name: 对照云端路由并验证账本导入回滚
+        run: PYTHONPATH="$PWD:$PWD/.." uv run --frozen python -m pytest ../cloudflare/http ../cloudflare/test_ledger_transfer.py
       - name: 验证后台工具隔离行为
         run: uv run --frozen python ../scripts/test_service.py
       - name: 验证成套备份工具
