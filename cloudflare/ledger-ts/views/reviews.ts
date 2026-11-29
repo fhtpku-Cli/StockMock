@@ -1,3 +1,4 @@
+import { readInput } from "../input";
 import { z } from "zod";
 import { DomainError } from "../errors";
 import type { LedgerConnection, LedgerStore } from "../store";
@@ -405,7 +406,7 @@ export async function reviewRoute(
   if (q.start_date && q.end_date && q.start_date > q.end_date)
     throw new DomainError("date_range", "开始日期不能晚于结束日期", 422);
   if (m && m[3] === "conclusions" && req.method === "POST") {
-    const b = conclusionInput.parse(await req.json()),
+    const b = conclusionInput.parse(await readInput(req)),
       kind = m[1] as Kind,
       id = z.uuid().parse(m[2]),
       payload = JSON.stringify(b);

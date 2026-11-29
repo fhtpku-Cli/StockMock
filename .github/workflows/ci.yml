@@ -68,3 +68,22 @@ jobs:
         run: node --test ../cloudflare/entry/entry.test.mjs
       - name: 检查类型并构建
         run: bun run build
+
+  ledger:
+    name: TypeScript 账本与 SQLite 云端运行时
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare/ledger-ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - name: 安装账本依赖
+        run: npm ci
+      - name: 验证类型、行为与真实 SQLite 事务
+        run: npm run check && npm test && npm run test:durable

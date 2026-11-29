@@ -2,7 +2,26 @@
 
 迁移进度与放行结论见 [CURRENT_TASK.md](../CURRENT_TASK.md)。生产切换前，Mac 服务继续负责个人账户。下列命令在迁移工作区根目录执行，组装产物和备份保存在仅本人可访问的目录。
 
-## 测试站
+
+## TypeScript 账本
+
+当前迁移候选在 `ledger-ts/`。原生网页入口、私有行情服务和 SQLite Durable Object 分开部署。每个环境有独立的账本脚本、命名空间和凭据。完整 Python 账本保留作同输入对账与回退验证。
+
+在 `cloudflare/ledger-ts` 中运行以下命令。最后一条把本次源码和环境配置组装到一个新目录，便于确认实际部署的是哪个版本。
+
+```sh
+npm ci
+npm run check
+npm test
+npm run test:durable
+node prepare.mjs staging ../../.omo/ts-staging
+```
+
+组装正式副本演练时将 `staging` 换成 `rehearsal` 并指定新目录。演练会分配一次性脚本名称，关闭每日备份并移除 R2 绑定。组装生产版本使用 `production` 和新目录，配置指向生产行情服务与生产备份桶。每次部署从对应的私有配置文件读取四项密钥，部署命令为 `npx wrangler deploy --config "$CONFIG" --secrets-file "$SECRETS_FILE"`。先核对资源归属，再将同一版本网页入口的 `LEDGER` 绑定指向该脚本。新账本初始为维护状态。
+
+网页入口每分钟调用 `poll_plans`，每五分钟同时调用 `ensure_alarm`。账本闹钟处理撮合、记录资产快照，再检查北京时间当天的备份。共用测试桶的多个合成账户可分别将 `BACKUP_PREFIX` 配置为 `ledger/` 下各自的子目录，生产默认按 `ledger/YYYY-MM-DD.jsonl` 写入。维护、导出、导入、回退使用下文的同一套接口。
+
+## Python 对照站及共用配置
 
 1. 用 `backend/.venv/bin/python cloudflare/prepare_ledger.py .omo/staging-ledger --site staging` 将当前分支的业务模块和私有账本组装到新目录。测试站、生产站分别组装。两者使用不同的 Worker、SQLite 命名空间、R2 桶和密钥。
 2. 在 `cloudflare/marketdata` 运行 `npm ci`，使用该目录的 Wrangler 配置组装私有行情服务。在 `frontend` 运行 `bun install --frozen-lockfile` 和 `bun run build`。入口配置与静态资源的对应关系见[网页入口说明](entry/README.md)。

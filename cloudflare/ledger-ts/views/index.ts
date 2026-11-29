@@ -1,3 +1,4 @@
+import { readInput } from "../input";
 import { positiveDecimal } from "./input";
 import { z } from "zod";
 import { DomainError } from "../errors";
@@ -126,15 +127,15 @@ export async function routeViews(
   const review = await reviewRoute(request, store, ctx, now);
   if (review) return review;
   if (path === "/api/adjustments" && method === "POST")
-    return json(adjust(store, ctx.catalog, await request.json(), now));
+    return json(adjust(store, ctx.catalog, await readInput(request), now));
   const paymentMatch = /^\/api\/adjustments\/([^/]+)\/pay$/.exec(path);
   if (paymentMatch && method === "POST")
-    return json(pay(store, z.uuid().parse(paymentMatch[1]), await request.json(), now));
+    return json(pay(store, z.uuid().parse(paymentMatch[1]), await readInput(request), now));
   if (path === "/api/portfolio" && method === "GET") return json(await portfolio(store, ctx, now));
   if (path === "/api/health" && method === "GET")
     return json(health(store, now, ctx.worker, ctx.planWorker ?? planHealth(store)));
   if (path === "/api/fx/convert" && method === "POST") {
-    await convert(store, ctx, await request.json(), now);
+    await convert(store, ctx, await readInput(request), now);
     return json(await portfolio(store, ctx, now));
   }
   if (path === "/api/fx" && method === "GET") return json(await ctx.market.fxRates());
@@ -148,7 +149,7 @@ export async function routeViews(
       ),
     );
   if (path === "/api/rounds/reset" && method === "POST") {
-    const input = resetInput.parse(await request.json()),
+    const input = resetInput.parse(await readInput(request)),
       payload = "reset:" + JSON.stringify(input);
     return json(
       store.atomic((c) => {
@@ -174,7 +175,7 @@ export async function routeViews(
     );
   }
   if (path === "/api/journal" && method === "POST") {
-    const body = noteSchema.parse(await request.json());
+    const body = noteSchema.parse(await readInput(request));
     return json(
       store.atomic((c) => {
         const s = c.state(),
@@ -209,7 +210,7 @@ export async function routeViews(
   const alertMatch = /^\/api\/alerts\/([^/]+)\/read$/.exec(path);
   if (alertMatch && method === "POST") return json(markRead(store, z.uuid().parse(alertMatch[1]), now));
   if (path === "/api/plans" && method === "POST") {
-    const body = planInput.parse(await request.json());
+    const body = planInput.parse(await readInput(request));
     return json(
       store.atomic((c) => {
         const known = ctx.catalog.find((i) => i.symbol === body.symbol);
@@ -265,7 +266,7 @@ export async function routeViews(
             : plan;
         }),
       );
-    const body = planInput.extend({ version: z.int().positive() }).parse(await request.json());
+    const body = planInput.extend({ version: z.int().positive() }).parse(await readInput(request));
     return json(
       store.atomic((c) => {
         const prior = loadPlan(c, id);

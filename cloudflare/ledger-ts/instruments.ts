@@ -1,3 +1,4 @@
+import { readInput } from "./input";
 import { quoteChange } from "./market/change";
 import { parseObservation } from "./market/discovery";
 import { z } from "zod";
@@ -190,7 +191,7 @@ export class InstrumentRegistry {
     if (path === "/api/watchlist" && method === "POST") {
       const { symbol } = z
         .strictObject({ symbol: z.string().refine((s) => [...s].length <= 30) })
-        .parse(await request.json());
+        .parse(await readInput(request));
       const item = await this.lookup(symbol, client);
       this.store.atomic((c) => {
         const state = c.state();

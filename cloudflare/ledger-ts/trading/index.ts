@@ -1,3 +1,4 @@
+import { readInput } from "../input";
 import { DomainError } from "../errors";
 import { TradingEngine } from "./engine";
 import { orderInput, receipt } from "./requests";
@@ -40,7 +41,7 @@ export async function routeTrading(request: Request, engine: TradingEngine): Pro
         orderView(engine.cancel(decodeURIComponent(cancel[1]), now), catalog, engine.calendar, waiting()),
       );
     if (!["/api/orders", "/api/orders/preview", "/api/orders/size"].includes(p)) return null;
-    const r = orderInput.parse(await request.json());
+    const r = orderInput.parse(await readInput(request));
     if (p.endsWith("/preview")) return Response.json(await engine.preview(r, now));
     if (p.endsWith("/size")) {
       const percent = Number(url.searchParams.get("percent") ?? 100);
