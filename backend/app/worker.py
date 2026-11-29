@@ -277,6 +277,11 @@ class Worker:
         except Exception as error:  # noqa: BLE001 任何心跳故障都不能改变已完成的交易处理。
             logging.getLogger(__name__).warning("后台心跳记录失败 type=%s", type(error).__name__)
 
+    def record_tick_failure(self, error: Exception) -> None:
+        """更新最近一次调度的健康状态，仅记录异常类型。"""
+        self.view = WorkerView(last_run=self.clock(), status="交易处理暂不可用，下轮重试")
+        logging.getLogger(__name__).warning("交易处理下轮重试 type=%s", type(error).__name__)
+
     async def run(self) -> None:
         """持续后台处理，应用关闭时由任务组取消。"""
         import anyio  # noqa: PLC0415 本机后台任务使用线程，云端闹钟直接调用 tick。
@@ -285,6 +290,5 @@ class Worker:
             try:
                 await anyio.to_thread.run_sync(self.tick)
             except Exception as error:  # noqa: BLE001
-                self.view = WorkerView(last_run=self.clock(), status="交易处理暂不可用，下轮重试")
-                logging.getLogger(__name__).warning("交易处理下轮重试 type=%s", type(error).__name__)
+                self.record_tick_failure(error)
             await anyio.sleep(60)

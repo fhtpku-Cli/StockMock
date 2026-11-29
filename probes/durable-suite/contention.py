@@ -10,6 +10,7 @@ from uuid import uuid4
 from app.discovery_models import ObservationInstrument
 from app.instrument_registry import CATALOG_RULES
 from app.marketdata_models import MarketDataError
+from app.plan_alerts import alerts
 from app.plan_models import PlanInput
 from app.plans import create_plan
 from ledger_worker import Ledger as ApplicationLedger
@@ -100,6 +101,56 @@ class Ledger(ApplicationLedger):
             self.store.atomic(fund)
             self.worker.engine.provider = Waiting(self)
             return Response("ready")
+        if route.startswith("/_fixture/recovery/"):
+            engine = self.worker.engine
+            engine.provider = ControlledProvider()
+            order = engine.place(order_request(), NOW)
+            create_plan(
+                engine,
+                PlanInput(
+                    symbol=order.symbol,
+                    direction="buy",
+                    status="active",
+                    target_price=Decimal(99),
+                    stop_price=Decimal(90),
+                    review_date=NOW.date(),
+                    reason="复验",
+                    invalidation="复验",
+                ),
+                NOW,
+            )
+            engine.provider = ControlledProvider(quote_time=NOW + timedelta(minutes=5), price=Decimal(99))
+            engine.plan_provider = engine.provider
+            self.worker.clock = self.plan.clock = lambda: NOW + timedelta(minutes=6)
+            self.attempts = {"Worker": 0, "PlanWorker": 0}
+
+            def observe(worker, name):
+                tick = worker.tick
+
+                def injected():
+                    tick()
+                    self.attempts[name] += 1
+                    if route.endswith("/" + name) and self.attempts[name] == 1:
+                        raise RuntimeError("synthetic-recovery-log-marker")
+
+                worker.tick = injected
+
+            observe(self.worker, "Worker")
+            observe(self.plan, "PlanWorker")
+            return Response("ready")
+        if route == "/_fixture/recovery-backup":
+            found = await self.env.BACKUPS.head("ledger/" + self._setting("backup_day") + ".jsonl")
+            return Response.from_json({"bytes": found.size if found else 0})
+        if route == "/_fixture/outcome":
+            state = self.store.read()
+            records = alerts(self.store, state.id)
+            return Response.from_json(
+                {
+                    "attempts": self.attempts,
+                    "state": state.model_dump_json(),
+                    "alerts": [a.model_dump_json() for a in records],
+                }
+            )
         if route.startswith("/_fixture/admission/"):
             registry = self.worker.engine.registry
             activate = registry._activate
@@ -143,7 +194,12 @@ class Ledger(ApplicationLedger):
             await self.poll_plans()
             return Response("done")
         if route == "/_fixture/alarm":
-            await self.alarm()
+            if hasattr(self, "attempts"):
+                with patch("ledger_worker.datetime") as clock:
+                    clock.now.return_value = NOW.replace(hour=6)
+                    await self.alarm()
+            else:
+                await self.alarm()
             return Response("done")
         if route == "/_fixture/release":
             self.release.set()

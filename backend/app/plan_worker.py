@@ -69,6 +69,11 @@ class PlanWorker:
             self.runtime.save_plan_cursor(cursor)
         self.cursor = cursor
 
+    def record_tick_failure(self, error: Exception) -> None:
+        """更新最近一次调度的健康状态，仅记录异常类型。"""
+        self.view = WorkerView(last_run=self.clock(), status="计划观察暂不可用，下轮重试")
+        logging.getLogger(__name__).warning("计划观察下轮重试 type=%s", type(error).__name__)
+
     async def run(self) -> None:
         """与原 Worker 分离运行；线程数固定为一，不随计划数扩张。"""
         import anyio  # noqa: PLC0415 本机后台任务使用线程，云端闹钟直接调用 tick。
@@ -78,6 +83,5 @@ class PlanWorker:
             try:
                 await anyio.to_thread.run_sync(self.tick, limiter=limiter)
             except Exception as error:  # noqa: BLE001
-                self.view = WorkerView(last_run=self.clock(), status="计划观察暂不可用，下轮重试")
-                logging.getLogger(__name__).warning("计划观察下轮重试 type=%s", type(error).__name__)
+                self.record_tick_failure(error)
             await anyio.sleep(60)

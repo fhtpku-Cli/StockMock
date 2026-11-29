@@ -279,6 +279,13 @@ class Ledger(DurableObject):
             if not self._maintenance() and await self.ctx.storage.getAlarm() is None:
                 await self.ctx.storage.setAlarm(int(time.time() * 1000) + 60_000)
 
+    @staticmethod
+    def _run_tick(worker):
+        try:
+            worker.tick()
+        except Exception as error:
+            worker.record_tick_failure(error)
+
     async def poll_plans(self):
         async with self.activity.business():
             if self.plan_running or self._maintenance():
@@ -286,7 +293,7 @@ class Ledger(DurableObject):
             self.plan_running = True
             try:
                 self._assemble()
-                self.plan.tick()
+                self._run_tick(self.plan)
             finally:
                 self.plan_running = False
 
@@ -296,7 +303,7 @@ class Ledger(DurableObject):
                 return
             await self.ctx.storage.setAlarm(int(time.time() * 1000) + 60_000)
             self._assemble()
-            self.worker.tick()
+            self._run_tick(self.worker)
             local = datetime.now(UTC) + timedelta(hours=8)
             day = local.date().isoformat()
             if (
