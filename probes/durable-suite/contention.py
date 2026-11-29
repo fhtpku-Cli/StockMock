@@ -38,7 +38,20 @@ class Ledger(ApplicationLedger):
     async def fetch(self, request):
         route = urlsplit(request.url).path
         if not route.startswith("/_fixture/"):
+            if hasattr(self, "input_clock"):
+                from http_cases import business_clock
+
+                with business_clock(self):
+                    return await super().fetch(request)
             return await super().fetch(request)
+        if route.startswith("/_fixture/http/"):
+            from http_cases import configure, status, concurrent
+
+            if route.endswith("/start"):
+                return await configure(self)
+            if route.endswith("/concurrent"):
+                return await concurrent(self)
+            return status(self)
         if route.startswith("/_fixture/archive/"):
             terminal, schema = route.split("/")[-2:]
             self._assemble()
@@ -101,6 +114,28 @@ class Ledger(ApplicationLedger):
             self.store.atomic(fund)
             self.worker.engine.provider = Waiting(self)
             return Response("ready")
+        if route == "/_fixture/market-failure":
+            from app.marketdata import MarketDataClient
+            from app.marketdata_cloud import CloudMarketSource
+
+            async def fail_read(url, limit):
+                self.sdk_requests += 1
+                await asyncio.sleep(0.3)
+                return b"<html/>"
+
+            async def fail_decode(script):
+                raise AssertionError("损坏 SDK 不应解码")
+
+            if not hasattr(self, "bad_client"):
+                self.sdk_requests = 0
+                self.bad_client = MarketDataClient(CloudMarketSource(fail_read, fail_decode, wait=run_sync))
+            try:
+                self.bad_client.history("AAPL")
+            except Exception as exc:
+                return Response.from_json(
+                    {"type": type(exc).__name__, "code": getattr(exc, "code", None), "downloads": self.sdk_requests}
+                )
+            raise AssertionError("损坏 SDK 被接受")
         if route.startswith("/_fixture/recovery/"):
             engine = self.worker.engine
             engine.provider = ControlledProvider()

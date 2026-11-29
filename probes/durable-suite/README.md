@@ -27,7 +27,7 @@ kill -INT "$worker_pid"
 (cd cloudflare/marketdata && npx wrangler dev --local --name stockmock-local-suite-decoder --ip 127.0.0.1 --port 18996)
 ```
 
-最新一次收集 1836 条，其中直接在本机 workerd 执行 1803 条，510 条触发实际账本回调。原后台生命周期用例进入交易闹钟及独立计划轮询。涉及线程的业务并发用例使用 workerd 异步任务、可等待的事件及屏障复现挂起和交错。其余 33 条的理由写入当次 inventory.json。
+最新一次收集 1836 条，其中直接在本机 workerd 执行 1811 条，510 条触发实际账本回调。原后台生命周期用例进入交易闹钟及独立计划轮询。涉及线程的业务并发用例使用 workerd 异步任务、可等待的事件及屏障复现挂起和交错。其余 25 条的理由写入当次 inventory.json。
 
 ### 并发、维护和进程重开
 
@@ -47,8 +47,28 @@ python3 probes/durable-suite/admission_check.py "$race/admission.json" --port 19
 python3 probes/durable-suite/restart_check.py seed "$race/archives.json" --port 19472
 ```
 
+输入延迟与掉线也由同一个测试对象验证。执行 `python3 probes/durable-suite/recovery_check.py "$race/recovery.json" --port 19472` 可核对提交后意外失败的健康显示、独立恢复与本机 R2 备份。
+
 停止并以同一个目录和端口重启上面的本机 workerd，再执行下行。重启前后对象实例标识必须不同。夹具检验旧格式和当前格式的成交、撤销、终止各一组，完整比较归档、回执、重复请求和冲突请求。
 
 ```sh
 python3 probes/durable-suite/restart_check.py verify "$race/archives.json" --port 19472
+```
+
+
+### 对照交易所与 HTTP 来源
+
+```sh
+PYTHONPATH=backend backend/.venv/bin/python probes/durable-suite/calendar_check.py "$result/calendar.json" --port 18995
+curl --fail http://127.0.0.1:18995/storage-boundaries
+```
+
+第一个命令逐项核对本机锁定交易所库与工作线程实际返回的逐日边界和分钟开闭状态，另将模拟延长的港美日期表交给工作线程检查。第二个命令验证账本快照内的两次读取、写入提交顺序和午夜前提交但午夜后获得事务的复盘冲突。
+
+构建并发夹具时还会在同一临时目录生成测试入口及合成行情服务。分别从生成的 `reference`、`entry` 目录启动 Wrangler，再调用校验。入口仅允许测试 HTTPS 地址，测试端使用同机自签证书；所有来源及账本均位于回环地址。
+
+```sh
+(cd "$race/reference" && npx wrangler dev --local --ip 127.0.0.1 --port 19462)
+(cd "$race/entry" && npx wrangler dev --local --ip 127.0.0.1 --port 19463 --local-protocol https)
+python3 probes/durable-suite/http_check.py "$race/http.json"
 ```

@@ -115,6 +115,13 @@ class Ledger(DurableObject):
                 patch = ctx.enter_context(pytest.MonkeyPatch.context())
                 patch.setattr(MarketDataClient, "_get", offline)
                 patch.setattr("app.marketdata.decode_daily", suite_support.decode_daily)
+                if case["name"] in {
+                    "test_search_encodes_and_coalesces_requests",
+                    "test_concurrent_quotes_share_one_request_and_original_age",
+                    "test_early_history_refreshes_once_under_concurrency",
+                    "test_concurrent_history_coalesces_shared_sdk",
+                }:
+                    suite_support.cloud_transport(patch, self.env.DECODER)
                 if case["module"] == "tests.test_v050_wiring":
                     from app import marketdata, marketdata_cloud
 
@@ -165,6 +172,11 @@ class Ledger(DurableObject):
             )
         return {**result, "read_callbacks": driver.reads, "write_callbacks": driver.writes}
 
+    async def boundaries(self):
+        from storage_cases import check
+
+        return json.dumps(await check(self.ctx))
+
     async def batch(self, first, last, other=False):
         return json.dumps([self.case(i, other) for i in range(first, last) if not other or CASES[i]["second_account"]])
 
@@ -172,6 +184,35 @@ class Ledger(DurableObject):
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
         path = urlsplit(request.url).path.strip("/")
+        if path == "storage-boundaries":
+            from uuid import uuid4
+
+            return Response(await self.env.LEDGER.getByName(str(uuid4())).boundaries())
+        if path == "future-calendar":
+            from datetime import date
+            from app.calendar_table import ExchangeCalendar, Schedule, TableDefinition
+
+            body = json.loads(await request.text())
+            cal = ExchangeCalendar(
+                TableDefinition(
+                    date.fromisoformat(body["first"]),
+                    body["timezone"],
+                    tuple(Schedule(*s) for s in body["schedules"]),
+                    body["days"],
+                )
+            )
+            return Response.from_json(
+                [
+                    cal.last_session.to_pydatetime().date().isoformat(),
+                    cal.date_to_session("2028-12-29", direction="none").to_pydatetime().date().isoformat(),
+                ]
+            )
+        if path.startswith("calendar/"):
+            from app.calendar import calendar
+            from calendar_probe import year_rows
+
+            _, market, year = path.split("/")
+            return Response.from_json(year_rows(calendar(market), int(year)))
         if path == "count":
             return Response(str(len(CASES)))
         first, last = map(int, path.split("/"))

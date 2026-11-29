@@ -108,6 +108,18 @@ def scenario(base, mode, password, legacy):
     }
 
 
+def concurrent_sdk_failure(base):
+    fixture = str(uuid4())
+
+    def read(_):
+        req = Request(base + "/_fixture/market-failure", headers={"X-Fixture": fixture})
+        with urlopen(req, timeout=30) as res:
+            return json.load(res)
+
+    with ThreadPoolExecutor(8) as pool:
+        return list(pool.map(read, range(8)))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
@@ -118,6 +130,8 @@ if __name__ == "__main__":
         k: scenario(f"http://127.0.0.1:{args.port}", k, "local-synthetic-password-3817", args.legacy_alarm)
         for k in ("order", "plan", "maintenance")
     }
+    if not args.legacy_alarm:
+        data["sdk_errors"] = concurrent_sdk_failure(f"http://127.0.0.1:{args.port}")
     args.output.write_text(json.dumps(data, indent=2))
     print(json.dumps(data))
     assert data["maintenance"]["post_maintenance_status"] == 503 and not data["maintenance"]["completed_while_waiting"]
@@ -130,3 +144,4 @@ if __name__ == "__main__":
     assert data["order"]["rejected_round_change"]
     assert data["plan"]["orders_during_wait"] == ["filled"]
     assert data["plan"]["source_calls"] == 1
+    assert data["sdk_errors"] == [{"type": "MarketDataError", "code": "decoder_source_changed", "downloads": 1}] * 8

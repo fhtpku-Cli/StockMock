@@ -38,7 +38,10 @@ class Job:
         self.task = task
 
     def result(self, timeout=None):
-        return run_sync(asyncio.wait_for(asyncio.shield(self.task), timeout))
+        value, error = run_sync(asyncio.wait_for(asyncio.shield(self.task), timeout))
+        if error is not None:
+            raise error
+        return value
 
 
 class ThreadPoolExecutor:
@@ -55,11 +58,15 @@ class ThreadPoolExecutor:
     def submit(self, fn, *args, **kwargs):
         async def invoke():
             async with self.slots:
-                return fn(*args, **kwargs)
+                try:
+                    return fn(*args, **kwargs), None
+                except Exception as error:
+                    return None, error
 
         task = asyncio.create_task(invoke())
         self.tasks.append(task)
         return Job(task)
 
     def map(self, fn, items):
-        return run_sync(asyncio.gather(*(self.submit(fn, item).task for item in items)))
+        jobs = [self.submit(fn, item) for item in items]
+        return [job.result() for job in jobs]

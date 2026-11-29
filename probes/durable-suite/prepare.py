@@ -39,10 +39,6 @@ COOPERATIVE = {("threading", "Event"), ("threading", "Barrier"), ("concurrent.fu
 NATIVE_THREAD_CASES = {
     "test_enable_parallel_idempotence",
     "test_slow_plan_client_lock_does_not_block_real_worker",
-    "test_search_encodes_and_coalesces_requests",
-    "test_concurrent_quotes_share_one_request_and_original_age",
-    "test_early_history_refreshes_once_under_concurrency",
-    "test_concurrent_history_coalesces_shared_sdk",
 }
 HTTP = {"fastapi", "starlette", "app.main", "app.security"}
 
@@ -302,8 +298,6 @@ def classify(target: Path):
                 raise Unsupported("实际重启 workerd 后运行 restart_check.py 验证旧格式成交回执")
             if name == "test_configured_parts_returns_same_provider_instance":
                 raise Unsupported("本机展示与交易共用实例；云端三用途独立")
-            if name == "test_segment_functions_match_open_minutes_through_2026":
-                raise Unsupported("纯日历全年逐分钟对照，留在本机专测")
             if name in {
                 "test_mutation_rejects_cross_origin",
                 "test_private_https_cookie_and_origin",
@@ -380,6 +374,8 @@ def main():
     shutil.copyfile(HERE / "http_fixture.py", src / "suite_http.py")
     shutil.copyfile(HERE / "support.py", src / "suite_support.py")
     shutil.copyfile(HERE / "runner.py", src / "main.py")
+    shutil.copyfile(HERE / "storage_cases.py", src / "storage_cases.py")
+    shutil.copyfile(HERE / "calendar_probe.py", src / "calendar_probe.py")
     shutil.copyfile(HERE / "cooperative.py", src / "suite_cooperative.py")
     config = {
         "name": "stockmock-local-durable-suite",
@@ -394,12 +390,13 @@ def main():
     }
     if args.contention:
         config["name"] = "stockmock-local-contention"
-        config.pop("services")
+        config["services"] = [{"binding": "REFERENCE", "service": "stockmock-local-reference"}]
+        config["r2_buckets"] = [{"binding": "BACKUPS", "bucket_name": "stockmock-local-contention-backups"}]
         config["vars"] = {
             "MARKETDATA": "offline",
             "PAPER_PASSWORD": "local-synthetic-password-3817",
             "STOCKMOCK_MAINTENANCE_KEY": "local-synthetic-maintenance",
-            "DAILY_BACKUP": "off",
+            "DAILY_BACKUP": "on",
         }
     (target / "wrangler.jsonc").write_text(json.dumps(config))
     deps = (ROOT / "cloudflare" / "pyproject.toml").read_text()
@@ -415,6 +412,24 @@ def main():
             selection.dependencies("tests.test_engine", name, selected)
         selection.emit(src, selected)
         shutil.copyfile(HERE / "contention.py", src / "main.py")
+        shutil.copyfile(HERE / "http_cases.py", src / "http_cases.py")
+        for folder, main in (("reference", HERE / "reference.mjs"), ("entry", ROOT / "cloudflare/entry/index.mjs")):
+            local = target.parent / folder
+            local.mkdir()
+            shutil.copyfile(main, local / main.name)
+            settings = {
+                "name": "stockmock-local-" + folder,
+                "main": main.name,
+                "compatibility_date": "2026-11-01",
+                "workers_dev": False,
+                "preview_urls": False,
+            }
+            if folder == "entry":
+                settings["vars"] = {"PUBLIC_ORIGIN": "https://localhost:19463"}
+                settings["durable_objects"] = {
+                    "bindings": [{"name": "LEDGER", "class_name": "Ledger", "script_name": config["name"]}]
+                }
+            (local / "wrangler.jsonc").write_text(json.dumps(settings))
     else:
         classify(target)
 
