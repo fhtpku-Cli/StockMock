@@ -4,7 +4,7 @@
 
 - **项目定位**：个人模拟股票持仓练习应用（Mac 常驻服务 + iPhone 局域网访问），正文、报告与交接默认中文。
 - **唯一开发根目录**：`/Users/fuhaotian/Projects/StockMock`（2026-11-29 起已脱离 iCloud；正式服务与个人账户位于主目录，新开发在隔离分支/worktree 进行，旧 `Documents` 快照不再使用）。
-- **当前上线基线**：Mac 服务已部署 `0.5.0`、风险预览与计划同步、09/12、04 及港美股 2027 日历。`codex/cn-2027-calendar` 待上交所正式通知核对后再合并。Cloudflare 已完成[第 0 阶段免费版验证](outputs/Cloudflare第0阶段免费版验证.md)，原生 JS 入口沿用，完整 Python 账本超过 100 MB 后改用私有 TypeScript 账本。相同 3.04 MB 合成账户在 TypeScript 候选上最高观测 30.04 MB。本人已授权在隔离分支推进至正式切换，进度见[迁移任务书](CURRENT_TASK.md)。历史版本见[协作日志归档](outputs/历史协作日志归档-AGENTS-20261129.md)。
+- **当前上线基线**：Mac 服务已部署 `0.5.0`、风险预览与计划同步、09/12、04 及港美股 2027 日历。`codex/cn-2027-calendar` 待上交所正式通知核对后再合并。Cloudflare 已完成[第 0 阶段免费版验证](outputs/Cloudflare第0阶段免费版验证.md)，原生 JS 入口沿用，完整 Python 账本超过 100 MB 后改用私有 TypeScript 账本。相同 3.04 MB 合成账户在盘中候选 `40acece` 上最高观测 28.47 MB。本人已授权在隔离分支推进至正式切换，进度见[迁移任务书](CURRENT_TASK.md)。历史版本见[协作日志归档](outputs/历史协作日志归档-AGENTS-20261129.md)。
 
 ## 2. 常用校验命令
 
