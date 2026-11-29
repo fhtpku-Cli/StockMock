@@ -72,6 +72,11 @@ class _Decode:
         return sha256(self.raw).digest(), sha256(self.sdk).digest()
 
 
+@dataclass(frozen=True, slots=True)
+class _WaitFailure:
+    error: Exception
+
+
 class _PendingError(Exception):
     def __init__(self, operation: _Read | _Decode) -> None:
         self.operation: _Read | _Decode = operation
@@ -154,18 +159,29 @@ class CloudMarketSource:
     def wait_for_shared[T](self, future: Future[T]) -> T:
         """重复准入只挂起本次请求，首个核验可继续完成或失败。"""
         _allow_market_io()
-        if self._wait is None:
-            raise MarketDataError("market_data_not_prepared", "行情尚未取得")
 
         async def shared_result() -> T:
             return await shield(wrap_future(future))
 
-        return self._wait(shared_result())
+        return self._wait_for(shared_result)
 
     def _prepare_missing[T](self, read: Callable[[], T]) -> T:
+        return self._wait_for(lambda: self.prepare(read))
+
+    def _wait_for[T](self, operation: Callable[[], Awaitable[T]]) -> T:
         if self._wait is None:
             raise MarketDataError("market_data_not_prepared", "行情尚未取得")
-        return self._wait(self.prepare(read))
+
+        async def settled() -> T | _WaitFailure:
+            try:
+                return await operation()
+            except Exception as error:  # noqa: BLE001 -- JSPI 重入可能丢失 Python 异常类型，在本调用栈原样重抛。
+                return _WaitFailure(error)
+
+        result = self._wait(settled())
+        if isinstance(result, _WaitFailure):
+            raise result.error
+        return result
 
     async def _download(self, work: _Read) -> None:
         ttl = work.ttl
