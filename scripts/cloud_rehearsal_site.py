@@ -8,34 +8,10 @@ import secrets
 import subprocess
 import time
 from pathlib import Path
-from urllib.request import Request, urlopen
+from cloud_validation_account import Account, WRANGLER
 
 ROOT = Path(__file__).resolve().parents[1]
-WRANGLER = ROOT / "cloudflare/ledger-ts/node_modules/.bin/wrangler"
 MARKET = "stockmock-marketdata-test"
-
-
-def command(*args):
-    return subprocess.check_output([WRANGLER, *args], text=True)
-
-
-def api_client():
-    credentials = json.loads(command("auth", "token", "--json"))
-    token = next(credentials[k] for k in ("token", "oauth_token", "api_token") if credentials.get(k))
-    accounts = set(re.findall(r"\b[0-9a-f]{32}\b", command("whoami")))
-    if len(accounts) != 1:
-        raise ValueError("需要唯一授权的 Cloudflare 测试账号")
-    prefix = "https://api.cloudflare.com/client/v4/accounts/" + accounts.pop()
-
-    def api(path, method="GET"):
-        req = Request(prefix + path, method=method, headers={"Authorization": "Bearer " + token})
-        with urlopen(req, timeout=45) as res:
-            data = json.load(res)
-        if not data["success"]:
-            raise RuntimeError("Cloudflare 控制面操作失败")
-        return data["result"]
-
-    return api
 
 
 def save(directory, name, value):
@@ -157,7 +133,9 @@ def main():
     d = args.directory.resolve()
     if d.is_relative_to(ROOT) and not d.is_relative_to(ROOT / ".omo"):
         parser.error("仓库内的私有文件必须置于 .omo/")
-    api = api_client()
+    account = Account()
+    os.environ["CLOUDFLARE_ACCOUNT_ID"] = account.id
+    api = account.api
     if args.action == "create":
         create(d, api)
     if args.action != "remove":
