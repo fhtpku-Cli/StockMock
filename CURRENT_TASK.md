@@ -23,7 +23,7 @@ TypeScript 版本保持单个 SQLite Durable Object 的同步写事务，沿用�
 
 按本人决定，免费账号的长期名额已从 PersonalDashboard 测试站转给 StockMock。云端回读确认测试站无 Cron，工作台正式站仍每五分钟运行，StockMock 正式入口每分钟运行。私有账本和行情服务已部署，生产备份桶为私有，`ledger/` 前缀保留 30 天。新账本处于维护状态，已验证匿名委托请求返回 401、用原密码登录以及从导出重建 SQLite。切换窗口前仅 Mac 写入正式账户。
 
-任务完成迁移后，两端会保持停写。请本人在 `https://stockmock.personal-knowledge.workers.dev` 用原密码核对余额和最后一笔委托，并在原会话确认，再开放云端写入。调度和脱敏回执位于本机迁移工作区的 `.omo/evidence/cutover-20261212/`，检查 `window.json`、`execution.json`、`awaiting-owner.json`；窗口前只能确认准备状态。完整备份和最终导出保存在 `~/Library/Application Support/StockMock/cutover-20261212/`，只限本人访问。切换时会关闭本机服务的自动启动，恢复方法见[正式切换与回退手册](cloudflare/正式切换与回退手册.md)。
+12 月 8 日本人已授权本次切换自动开放写入。Mac 停写后，以最终快照核对云端 12 张表、索引和行内容；任务使用原密码登录正式入口，核对各币种余额、委托列表及末单持久化字段。全部一致且 Mac 服务和自动启动均已关闭时，任务才解除云端维护。开放请求发出后 Mac 保持停写，云端状态、下次闹钟及实际新心跳均回读成功后记录完成。脱敏回执在 `.omo/evidence/cutover-20261212/`，其中 `activation-requested.json` 记录开放前核账，`cloud-active.json` 记录接管成功。完整备份及最终导出在 `~/Library/Application Support/StockMock/cutover-20261212/`。
 
 12 月 7 日已在 macOS 定时任务环境用项目自带的 Wrangler 核实授权账号。免费账号 5 个 Cron 名额均在使用，盘前部署返回 Cloudflare 错误 10072，已回读确认本次两个 Worker 和一个命名空间均已回收。本人同意仅在盘中补测期间借用 `personal-dashboard-staging` 每五分钟运行的名额。归还时核对原表达式；暂停期间可能跳过多次测试站任务。
 
