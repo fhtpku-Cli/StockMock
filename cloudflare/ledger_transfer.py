@@ -48,6 +48,12 @@ class TableCopy(BaseModel):
     count: int
 
 
+def canonical_definition(table: str, sql: str) -> str:
+    if table == "requests" and sql.startswith("CREATE TABLE requests(id "):
+        return sql.replace("requests(id ", "requests( id ", 1)
+    return sql
+
+
 def read_table(conn: Connection, table: str, *, data: bool) -> TableCopy:
     if table not in TABLES:
         raise ValueError("未知业务表")
@@ -70,7 +76,7 @@ def read_table(conn: Connection, table: str, *, data: bool) -> TableCopy:
     return TableCopy.model_validate(
         {
             "table": table,
-            "definition": " ".join(definition[0].split()),
+            "definition": canonical_definition(table, " ".join(definition[0].split())),
             "columns": columns,
             "indexes": indexes,
             "rows": rows,
@@ -172,7 +178,7 @@ def _restore_table(
     conn: Connection, source: TableCopy, rows: Callable[[], Iterator[list[Cell]]]
 ) -> None:
     schema = read_table(conn, source.table, data=False)
-    if (source.definition, source.columns, source.indexes) != (
+    if (canonical_definition(source.table, source.definition), source.columns, source.indexes) != (
         schema.definition,
         schema.columns,
         schema.indexes,

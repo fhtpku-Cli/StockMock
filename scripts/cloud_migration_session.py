@@ -24,14 +24,7 @@ class ReadOnlyLedger:
             return operation(connection)
 
 
-def run(args):
-    directory = args.directory.resolve()
-    if datetime.now(ZoneInfo("Asia/Shanghai")).date() != args.day:
-        raise ValueError("当前日期与安排的交易窗口不符")
-    if not directory.is_relative_to(ROOT / ".omo"):
-        raise ValueError("演练输出限本工作区的 .omo 子目录")
-    directory.mkdir(mode=0o700, parents=True, exist_ok=False)
-
+def rehearse_copy(directory, database):
     def command(label, script, *arguments):
         with (directory / (label + ".log")).open("ab") as log:
             subprocess.run(
@@ -42,8 +35,6 @@ def run(args):
                 check=True,
             )
 
-    options = ["--borrow-staging-cron"] if args.borrow_staging_cron else []
-    command("gap", ROOT / "probes/cloudflare-gap/run.py", "session", directory / "gap", *options)
     site = directory / "site"
     admin = ROOT / "scripts/cloud_rehearsal_site.py"
     replay = ROOT / "scripts/cloud_rehearsal_remote.py"
@@ -53,7 +44,7 @@ def run(args):
         target = ["--origin", owned["origin"], "--secret-file", site / "secret.json"]
         command("synthetic", replay, "synthetic", *target, "--output", directory / "synthetic")
         command("verify", admin, "verify", site)
-        backend = args.database.resolve(strict=True).parents[1]
+        backend = database.resolve(strict=True).parents[1]
         runtime = json.loads((backend / ".runtime.json").read_text())
         for key in ("PAPER_PAUSED_SYMBOLS", "STOCKMOCK_INSTRUMENTS_FILE"):
             os.environ.pop(key, None)
@@ -61,7 +52,7 @@ def run(args):
                 os.environ[key] = runtime[key]
         with TemporaryDirectory(dir=directory, prefix="private-") as temporary:
             initial = Path(temporary) / "initial.ndjson"
-            initial.write_text(export_ledger(ReadOnlyLedger(args.database)))
+            initial.write_text(export_ledger(ReadOnlyLedger(database)))
             command(
                 "replay",
                 replay,
@@ -88,7 +79,26 @@ def run(args):
                     if attempt == 5:
                         raise
                     time.sleep(15)
-    print("盘中中断恢复、正式副本核账、两轮回放与云端资源清理通过", flush=True)
+    print("正式副本核账、两轮回放与云端资源清理通过", flush=True)
+
+
+def run(args):
+    directory = args.directory.resolve()
+    if datetime.now(ZoneInfo("Asia/Shanghai")).date() != args.day:
+        raise ValueError("当前日期与安排的交易窗口不符")
+    if not directory.is_relative_to(ROOT / ".omo"):
+        raise ValueError("演练输出限本工作区的 .omo 子目录")
+    directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+    options = ["--borrow-staging-cron"] if args.borrow_staging_cron else []
+    with (directory / "gap.log").open("ab") as log:
+        subprocess.run(
+            [sys.executable, ROOT / "probes/cloudflare-gap/run.py", "session", directory / "gap", *options],
+            cwd=ROOT,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+    rehearse_copy(directory, args.database)
 
 
 if __name__ == "__main__":

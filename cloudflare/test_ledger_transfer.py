@@ -12,6 +12,26 @@ def body(store):
     return export_ledger(store).splitlines()[1:]
 
 
+def test_export_historical_requests_ddl_and_preserve_constraints(tmp_path):
+    source, target = Store(tmp_path / "old"), Store(tmp_path / "new")
+
+    def historical(conn):
+        conn.execute("DROP TABLE requests")
+        conn.execute("CREATE TABLE requests(id TEXT PRIMARY KEY, payload TEXT NOT NULL, response TEXT NOT NULL)")
+        conn.execute("INSERT INTO requests VALUES('old', 'payload', 'response')")
+
+    source.atomic(historical)
+    exported = export_ledger(source)
+    restore_ledger(target, exported)
+    assert body(source) == body(target)
+    restore_ledger(source, exported.replace("CREATE TABLE requests( id ", "CREATE TABLE requests(id "))
+    assert body(source) == body(target)
+    altered = exported.replace("payload TEXT NOT NULL", "payload TEXT")
+    with pytest.raises(ValueError, match="requests 与目标表结构不符"):
+        restore_ledger(target, altered)
+    assert body(source) == body(target)
+
+
 def test_chunked_restore_preserves_rowids_escaped_cells_and_legacy_layout(tmp_path):
     source = Store(tmp_path / "source")
     target = Store(tmp_path / "target")
