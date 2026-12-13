@@ -9,6 +9,7 @@ import { D, money, sellable } from "../trading/accounting";
 import { active, micros, type Item } from "../trading/types";
 import { negative, total } from "./cash";
 import { pythonIso } from "./snapshots";
+import { backupHealth, gapWindow } from "./health";
 
 export interface WorkerView {
   last_run: string | null;
@@ -66,19 +67,17 @@ function completeSum(values: (string | null)[]) {
 }
 export const initialWorker: WorkerView = { last_run: null, status: "starting" };
 
-export function health(store: LedgerStore, now: string, worker = initialWorker, planWorker = initialWorker) {
-  const end = Date.parse(now),
-    start = end - 7 * 86_400_000;
+export function health(store: LedgerStore, now: string, worker = initialWorker, planWorker = initialWorker, dailyBackup?: string) {
   const rows = store.snapshot((c) =>
     c.all<{ started_at: string; ended_at: string; markets: string }>(
       "SELECT started_at,ended_at,markets FROM worker_gaps WHERE ended_at>=? AND ended_at<=? ORDER BY ended_at DESC",
-      pythonIso(new Date(start).toISOString()),
-      pythonIso(now),
+      ...gapWindow(now),
     ),
   );
   return {
     ...worker,
     plan_worker: planWorker,
+    backup: backupHealth(store, now, dailyBackup),
     gap_count_7d: rows.length,
     recent_gaps: rows.slice(0, 5).map((r) => ({
       started_at: r.started_at.replace(/\+00:00$/, "Z"),

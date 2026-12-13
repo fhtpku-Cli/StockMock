@@ -5,6 +5,8 @@ import { LedgerStore } from "../store";
 import { routeViews } from "./index";
 import { capture } from "./sampling";
 import { ledgerPage } from "./cash";
+import { saveSetting } from "../maintenance";
+import { heartbeat } from "./health";
 
 function isolated() {
   const db = new Database(":memory:");
@@ -35,6 +37,45 @@ function isolated() {
   }
   return { store, now, context, request };
 }
+
+test("健康检查与公开心跳按北京时间 04:00 判断备份，跨年时仍要求昨天已完成", async () => {
+  const { store, context, request } = isolated();
+  let now = "2026-12-31T19:59:59.999Z";
+  context.now = () => now;
+  const check = async (last_date: string | null, status: string) => {
+    expect((await request("/api/health")).backup).toEqual({ last_date, status });
+    expect(heartbeat(store, now, false).backup_status).toBe(status);
+  };
+  await check(null, "overdue");
+  store.atomic((c) => saveSetting(c, "backup_day", "2026-12-30"));
+  await check("2026-12-30", "overdue");
+  store.atomic((c) => saveSetting(c, "backup_day", "2026-12-31"));
+  await check("2026-12-31", "ok");
+  now = "2026-12-31T20:00:00.000Z";
+  await check("2026-12-31", "overdue");
+  store.atomic((c) => saveSetting(c, "backup_day", "2027-01-01"));
+  await check("2027-01-01", "ok");
+});
+
+test("心跳仅超过 300 秒才过期，维护优先，近七天中断次数与登录接口一致", async () => {
+  const { store, now, request } = isolated();
+  store.atomic((c) => {
+    c.run("INSERT INTO worker_heartbeat VALUES(1,?)", "2026-11-25T01:55:00+00:00");
+    for (const day of [17, 18, 19, 20, 21, 22, 23, 26]) {
+      const start = "2026-11-" + day + "T01:50:00+00:00";
+      const end = "2026-11-" + day + "T02:00:00+00:00";
+      c.run("INSERT INTO worker_gaps VALUES(?,?,?,?,?)", start, start, end, '["CN"]', "paused_or_down");
+    }
+  });
+  expect(heartbeat(store, now, false)).toEqual({
+    status: "ok", heartbeat_age_seconds: 300, backup_status: "overdue", gap_count_7d: 6,
+  });
+  const health = await request("/api/health");
+  expect(health.gap_count_7d).toBe(6);
+  expect(health.recent_gaps).toHaveLength(5);
+  expect(heartbeat(store, "2026-11-25T02:00:00.001Z", false).status).toBe("stale");
+  expect(heartbeat(store, now, true).status).toBe("maintenance");
+});
 
 test("轮次归档后原请求可重取，新写入留在新轮次", async () => {
   const { request } = isolated();

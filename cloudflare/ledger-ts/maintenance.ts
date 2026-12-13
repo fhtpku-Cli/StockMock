@@ -155,6 +155,9 @@ export class Maintenance {
     if (!this.env.BACKUPS) throw new Error("缺少每日备份存储桶");
     const prefix = this.env.BACKUP_PREFIX ?? "ledger/";
     await this.env.BACKUPS.put(prefix + date + ".jsonl", exportLedger(this.store));
-    this.store.atomic((c) => saveSetting(c, "backup_day", date));
+    this.store.atomic((c) => {
+      saveSetting(c, "backup_day", date);
+      c.run("DELETE FROM cloud_settings WHERE name='backup_failed_at'");
+    });
   }
 }

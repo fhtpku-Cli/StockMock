@@ -8,5 +8,5 @@
   "migrations": [{"tag":"v1","new_sqlite_classes":["Ledger"]}],
   "services": [{"binding":"MARKETDATA","service":"stockmock-marketdata-test"}],
   "r2_buckets": [{"binding":"BACKUPS","bucket_name":"stockmock-backups-staging"}],
-  "observability": {"enabled":false}
+  "observability": {"enabled": true, "logs": {"invocation_logs": false}}
 }

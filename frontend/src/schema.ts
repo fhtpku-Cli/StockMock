@@ -16,6 +16,12 @@ export type Gap = z.infer<typeof gapSchema>;
 // 两字段可选：旧后端缺省时按无中断处理。
 export const healthSchema = workerSchema.extend({
 	plan_worker: workerSchema,
+	backup: z
+		.object({
+			last_date: z.string().nullable(),
+			status: z.enum(["off", "ok", "overdue"]),
+		})
+		.optional(),
 	recent_gaps: z.array(gapSchema).optional(),
 	gap_count_7d: z.number().int().nonnegative().optional(),
 });
