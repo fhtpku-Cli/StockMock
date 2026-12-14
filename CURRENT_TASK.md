@@ -1,4 +1,8 @@
-# StockMock 云端迁移与首个交易日复查
+# StockMock FHT-62 第一轮体验改进
+
+本批基于已合入主线的 `9998e84a3cc748ee19fc1f5f6320db79c68536d2`。八项统一开发、验证与本地交接，详见[任务与验收](outputs/FHT-62体验改进.md)。仅改界面和只读数据，不改成交、计费、存储或正式环境。下方迁移记录中的授权已结束。
+
+## 云端迁移与首个交易日复查（历史）
 
 自 2026 年 12 月 12 日 13:07（北京时间）起，Cloudflare 是正式账户的唯一写入方。Mac 服务与自动启动均已关闭，旧账本只供留存。开发与验收在 `codex/cloudflare-typescript-ledger`，Python 迁移分支 `codex/cloudflare-migration` 作为交易及数据格式的对照。[第 0 阶段报告](outputs/Cloudflare第0阶段免费版验证.md)
 
