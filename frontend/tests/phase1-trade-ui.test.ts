@@ -213,6 +213,7 @@ test.each([
 						json: {
 							symbol: "AAPL",
 							price: "100",
+							limit_reference: "100.00",
 							currency: "USD",
 							market_time: at,
 							retrieved_at: at,
@@ -301,6 +302,24 @@ test.each([
 			const box = page.getByRole("checkbox", { name: /同时保存/ }),
 				reason = page.getByLabel("这次交易的理由"),
 				run = page.getByRole("button", { name: "预览费用与资金占用" });
+			const limit = page.getByLabel("限价（USD）");
+			await check(limit).toHaveValue("100.00");
+			expect(previews).toHaveLength(0);
+			await limit.fill("");
+			await page.evaluate(() =>
+				Reflect.get(window, "stockmockQueryClient").invalidateQueries({
+					queryKey: ["quote"],
+				}),
+			);
+			await check(limit).toHaveValue("");
+			await limit.fill("99.99");
+			await page.evaluate(() =>
+				Reflect.get(window, "stockmockQueryClient").invalidateQueries({
+					queryKey: ["quote"],
+				}),
+			);
+			await check(limit).toHaveValue("99.99");
+			await limit.fill("100");
 			await reason.fill("受控理由");
 			if (mode === "卖单") {
 				ready.resolve();

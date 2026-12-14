@@ -6,6 +6,7 @@ import { AssetHistory } from "./AssetHistory";
 import { api, errorMessage, fullTime, money } from "./api";
 import { BackgroundStatus } from "./BackgroundStatus";
 import { Composition } from "./Composition";
+import { marketToday } from "./marketView";
 import { Positions } from "./Positions";
 import { RecentEndings } from "./RecentEndings";
 import { SignedValue } from "./SignedValue";
@@ -44,6 +45,15 @@ export function PortfolioView({
 			/>
 		);
 	const p = query.data;
+	const daily =
+		!query.isError &&
+		p.total_assets_cny !== null &&
+		p.daily_change &&
+		fullTime(p.daily_change.since).slice(0, 10) ===
+			marketToday("CN", new Date())
+			? p.daily_change
+			: null;
+	const standard = "个人模拟账本；资金交收简化；公司行动需本人核对登记";
 	const cny = p.cash.find((c) => c.currency === "CNY");
 	return (
 		<>
@@ -61,6 +71,28 @@ export function PortfolioView({
 					<Badge tone="good">个人模拟账户</Badge>
 				</div>
 				<div className="asset-value">{money(p.total_assets_cny)}</div>
+				<div className="daily-change">
+					<span>今日盈亏</span>
+					{daily ? (
+						<>
+							<SignedValue
+								value={daily.amount_cny}
+								text={money(daily.amount_cny)}
+							/>
+							<SignedValue value={daily.percent} text={daily.percent + "%"} />
+							<small>北京时间 {fullTime(daily.since).slice(11)} 起</small>
+						</>
+					) : (
+						<small>
+							—{" "}
+							{query.isError
+								? "刷新失败"
+								: p.total_assets_cny === null
+									? "当前估值不完整"
+									: "暂无今日完整起始估值"}
+						</small>
+					)}
+				</div>
 				<div className="hero-bottom">
 					<span>
 						本轮收益 <SignedValue value={p.pnl_cny} text={money(p.pnl_cny)} />
@@ -78,15 +110,31 @@ export function PortfolioView({
 					</div>
 				</dl>
 			</section>
-			<p className="footnote">
-				估值状态：
-				{p.valuation_status}
-			</p>
-			{p.warnings.map((w) => (
-				<div className="notice" key={w}>
-					{w}
-				</div>
-			))}
+			<details className="reading-note">
+				<summary>估值与收益说明</summary>
+				<p className="footnote">
+					{p.valuation_status}
+					。今日盈亏从今天的首次完整估值算起，涨跌幅以当时总资产为基数，包含汇率变化和费用。各市场均按北京时间跨日。本轮收益从初始本金算起。
+				</p>
+				{p.warnings.includes(standard) && (
+					<p className="footnote">
+						模拟账户简化了资金交收，分红和拆股需自行核对登记。
+					</p>
+				)}
+			</details>
+			{p.warnings
+				.filter((w) => w !== standard)
+				.map((w) => (
+					<div className="notice" key={w}>
+						{w}
+					</div>
+				))}
+			<Positions
+				positions={p.positions}
+				onSymbol={onSymbol}
+				symbolError={symbolError}
+				onExplore={onExplore}
+			/>
 			<ActiveOrdersSummary value={p.active_orders} onOrders={onOrders} />
 			<RecentEndings
 				key={p.round_id}
@@ -94,12 +142,6 @@ export function PortfolioView({
 				onLocate={onLocateOrder}
 			/>
 			<div className="stack">
-				<Positions
-					positions={p.positions}
-					onSymbol={onSymbol}
-					symbolError={symbolError}
-					onExplore={onExplore}
-				/>
 				<Alerts
 					onSymbol={onSymbol}
 					symbolError={symbolError}

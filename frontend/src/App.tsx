@@ -16,6 +16,7 @@ import { Cash } from "./Cash";
 import { Detail } from "./Detail";
 import { Discover } from "./Discover";
 import { canVerifyOnBuy } from "./instrumentAdmission";
+import { AccountShell } from "./InstrumentCatalog";
 import { Journal } from "./Journal";
 import { Login } from "./Login";
 import { refreshWithMarketSession } from "./marketSessionQuery";
@@ -257,7 +258,7 @@ export function App() {
 	const current = navigation.find((n) => n.id === page) ?? navigation[0];
 	const close = () => setOverlay({ kind: "none" });
 	return (
-		<div className="app-shell">
+		<AccountShell>
 			<a className="skip-link" href="#main">
 				跳到主要内容
 			</a>
@@ -436,6 +437,6 @@ export function App() {
 					}}
 				/>
 			)}
-		</div>
+		</AccountShell>
 	);
 }

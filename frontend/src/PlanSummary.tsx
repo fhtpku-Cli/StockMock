@@ -1,4 +1,5 @@
-import { price, time } from "./api";
+import { useSecurityPrice } from "./InstrumentCatalog";
+import { time } from "./api";
 import type { PlanSnapshot } from "./planSchema";
 import { planDirections, planStates } from "./planSchema";
 import { Badge } from "./ui";
@@ -9,6 +10,7 @@ export function PlanSummary({
 	readonly plan: PlanSnapshot;
 	readonly snapshot?: boolean;
 }) {
+	const priceFor = useSecurityPrice();
 	return (
 		<div className="plan-summary">
 			<div className="plan-heading">
@@ -33,14 +35,16 @@ export function PlanSummary({
 					<dt>目标参考价</dt>
 					<dd>
 						{plan.target_price
-							? price(plan.target_price, plan.currency)
+							? priceFor(plan.symbol, plan.target_price, plan.currency)
 							: "未记录"}
 					</dd>
 				</div>
 				<div>
 					<dt>止损参考价</dt>
 					<dd>
-						{plan.stop_price ? price(plan.stop_price, plan.currency) : "未记录"}
+						{plan.stop_price
+							? priceFor(plan.symbol, plan.stop_price, plan.currency)
+							: "未记录"}
 					</dd>
 				</div>
 				<div>

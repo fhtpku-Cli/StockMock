@@ -1,4 +1,5 @@
-import { errorMessage, time } from "./api";
+import { useSecurityPrice } from "./InstrumentCatalog";
+import { sourceName, orderReason, errorMessage, time } from "./api";
 import { FillObservationDetails } from "./FillObservationDetails";
 import { Pagination } from "./Pagination";
 import { factSchema, type ReviewTarget, targetPath } from "./reviewSchema";
@@ -17,6 +18,7 @@ const labels = {
 	conclusion: "正式结论",
 } as const;
 export function ReviewFacts({ target }: { readonly target: ReviewTarget }) {
+	const priceFor = useSecurityPrice();
 	const query = useRoundPages(
 		["review-facts", target.roundId, target.subjectType, target.subjectId],
 		`${targetPath(target)}/facts?round_id=${encodeURIComponent(target.roundId)}`,
@@ -26,7 +28,7 @@ export function ReviewFacts({ target }: { readonly target: ReviewTarget }) {
 		<section className="review-facts">
 			<h3>已记录事实（{query.total}）</h3>
 			<p className="footnote">
-				按系统记录时间排列，均为北京时间。市场样本时间单独显示；未保存的计划修改历史和终态时间不会补造。
+				按系统记录时间排列，均为北京时间。市场报价时间单独显示；未保存的计划修改历史和终态时间不会补造。
 			</p>
 			{query.isPending && <Loading />}
 			{query.isError && (
@@ -61,8 +63,11 @@ export function ReviewFacts({ target }: { readonly target: ReviewTarget }) {
 						</p>
 					)}
 					{(fact.type === "order_filled" || fact.type === "order_terminal") &&
-						fact.order?.status_reason && (
-							<p className="footnote">{fact.order.status_reason}</p>
+						fact.order?.status_reason &&
+						orderReason(fact.order.status_reason) && (
+							<p className="footnote">
+								{orderReason(fact.order.status_reason)}
+							</p>
 						)}
 					{fact.type === "order_filled" && fact.order && (
 						<FillObservationDetails observation={fact.order.fill_observation} />
@@ -74,8 +79,8 @@ export function ReviewFacts({ target }: { readonly target: ReviewTarget }) {
 							</p>
 							<p className="footnote">
 								观察于 {time(fact.alert.created_at)} · 价格{" "}
-								{fact.alert.price ?? "未知"} ·{" "}
-								{fact.alert.source ?? "来源未记录"} · 已读不代表已执行或已复盘
+								{priceFor(fact.alert.symbol, fact.alert.price)} ·{" "}
+								{sourceName(fact.alert.source)} · 已读不代表已执行或已复盘
 							</p>
 						</>
 					)}

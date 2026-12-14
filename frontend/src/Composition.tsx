@@ -30,14 +30,21 @@ export function Composition({
 						weight: value.receivables_percent,
 						note: "计入资产，到账前不能用于委托",
 					},
-				].map((item) => (
-					<div className="analysis-metric" key={item.name}>
-						<span>{item.name}</span>
-						<strong>{money(item.amount)}</strong>
-						<span>占总资产 {percent(item.weight)}</span>
-						<small>{item.note}</small>
-					</div>
-				))}
+				]
+					.filter(
+						(item) =>
+							item.name !== "应收股息" ||
+							item.amount === null ||
+							Number(item.amount) !== 0,
+					)
+					.map((item) => (
+						<div className="analysis-metric" key={item.name}>
+							<span>{item.name}</span>
+							<strong>{money(item.amount)}</strong>
+							<span>占总资产 {percent(item.weight)}</span>
+							<small>{item.note}</small>
+						</div>
+					))}
 			</div>
 			<div className="analysis-groups">
 				{[
@@ -46,9 +53,9 @@ export function Composition({
 				].map((group) => (
 					<div key={group.title}>
 						<h3>{group.title}</h3>
-						<dl className="summary-list">
-							{group.rows.length ? (
-								group.rows.map((row) => (
+						{group.rows.length ? (
+							<dl className="summary-list">
+								{group.rows.map((row) => (
 									<div key={row.key}>
 										<dt>{group.market ? marketName(row.key) : row.key}</dt>
 										<dd>
@@ -56,11 +63,11 @@ export function Composition({
 											<small>占总资产 {percent(row.weight_percent)}</small>
 										</dd>
 									</div>
-								))
-							) : (
-								<p className="footnote">暂无持仓。</p>
-							)}
-						</dl>
+								))}
+							</dl>
+						) : (
+							<p className="footnote">暂无持仓。</p>
+						)}
 					</div>
 				))}
 			</div>

@@ -8,6 +8,7 @@ import {
 	sortPositions,
 } from "./analysis";
 import { money, number, price, time } from "./api";
+import { useCatalog } from "./InstrumentCatalog";
 import { ChangeLine } from "./ChangeLine";
 import { changeDisplay } from "./marketView";
 import { SellabilityDetails } from "./SellabilityDetails";
@@ -29,6 +30,7 @@ export function Positions({
 	const [currency, setCurrency] = useState("");
 	const [sort, setSort] = useState<PositionSort>("market_value_cny");
 	const now = new Date();
+	const catalog = useCatalog();
 	const rows = sortPositions(
 		positions.filter(
 			(row) =>
@@ -149,6 +151,12 @@ export function Positions({
 								<tbody>
 									{rows.map((row) => {
 										const change = changeDisplay(row, row.market, now);
+										const tick =
+											row.currency === "USD"
+												? row.market_price && Number(row.market_price) < 1
+													? "0.0001"
+													: "0.01"
+												: (catalog.get(row.symbol)?.tick_size ?? undefined);
 										return (
 											<tr key={row.symbol} data-position={row.symbol}>
 												<td className="position-name">
@@ -174,6 +182,7 @@ export function Positions({
 															<ChangeLine
 																value={change}
 																currency={row.currency}
+																tickSize={tick}
 																compact
 															/>
 														</span>
@@ -185,6 +194,7 @@ export function Positions({
 															<ChangeLine
 																value={change}
 																currency={row.currency}
+																tickSize={tick}
 																compact
 															/>
 														)}
@@ -201,10 +211,19 @@ export function Positions({
 													/>
 												</td>
 												<td className="position-cost">
-													<span className="position-label">原币市值</span>
-													{money(row.market_value, row.currency)}
+													{row.currency !== "CNY" && (
+														<>
+															<span className="position-label">原币市值</span>
+															{money(row.market_value, row.currency)}
+														</>
+													)}
 													<small>
-														单位成本 {price(row.average_cost, row.currency)}
+														单位成本{" "}
+														{price(
+															row.average_cost,
+															row.currency,
+															row.currency === "USD" ? undefined : tick,
+														)}
 													</small>
 													<small>
 														剩余成本 {money(row.cost, row.currency)}
@@ -244,8 +263,13 @@ export function Positions({
 					<details className="reading-note">
 						<summary>持仓参考估值与收益说明</summary>
 						<p className="footnote">
-							仓位按全账户总资产计算。浮动收益按剩余持仓成本（含买入费用）计算，未扣未来卖出费。原币盈亏分币种查看，公司行动需人工核对。今日涨跌为每股相对供应商昨收的变化。
+							仓位按全账户总资产计算。浮动收益按剩余持仓成本（含买入费用）计算，未扣未来卖出费。原币盈亏分币种查看，公司行动需人工核对。今日涨跌按每股较前一交易日收盘的变化计算。单位成本四舍五入显示。
 						</p>
+						{rows.map((row) => (
+							<p className="footnote" key={row.symbol}>
+								{row.name} · 单位成本原值 {row.average_cost} {row.currency}
+							</p>
+						))}
 					</details>
 				</>
 			)}

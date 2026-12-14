@@ -145,3 +145,38 @@ it("空白搜索按已启用目录浏览，选择港股时可看本地观察项"
 	expect(localSearchCandidates(catalog, "", "HK")).toEqual([hk]);
 	expect(localSearchCandidates(catalog, "awaiting", "all")).toEqual([awaiting]);
 });
+
+it("基础目录和后续核验的等价规则只显示一次，仍保留暂停原因", () => {
+	const html = renderToStaticMarkup(
+		createElement(InstrumentList, {
+			items: [
+				{
+					...instrument,
+					restriction:
+						"新浪五分钟样本，实际延迟以行情时间为准；常规时段整股，≥1美元仅支持0.01报价网格；公司行动人工核对，排除杠杆/反向ETF",
+				},
+				{
+					...instrument,
+					symbol: "TEST2",
+					restriction:
+						"常规时段整股模拟；≥1美元仅支持0.01价格网格；排除杠杆反向ETF；公司行动人工核对",
+				},
+				{
+					...instrument,
+					symbol: "TEST3",
+					tradable: false,
+					restriction: "公司行动待核对，暂停交易",
+				},
+			],
+			onSelect: () => {},
+			onBuy: () => {},
+			onToggle: () => {},
+			contains: () => false,
+			pending: false,
+			empty: "无记录",
+		}),
+	);
+	expect(html.match(/五分钟行情/g)).toHaveLength(1);
+	expect(html).not.toContain("新浪五分钟样本");
+	expect(html).toContain("公司行动待核对，暂停交易");
+});

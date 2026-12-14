@@ -9,6 +9,7 @@ export function useTradeReference(symbol: string) {
 	});
 	const quote = useQuery({
 		queryKey: ["quote", symbol],
+		refetchOnMount: "always",
 		queryFn: () =>
 			api(`instruments/${encodeURIComponent(symbol)}/quote`, quoteSchema),
 	});

@@ -1,5 +1,5 @@
 import { Plus, Star } from "@phosphor-icons/react";
-import { canVerifyOnBuy, tradingLabel } from "./instrumentAdmission";
+import { canVerifyOnBuy, tradingLabel, ruleText } from "./instrumentAdmission";
 import type { Instrument } from "./schema";
 import { Badge } from "./ui";
 
@@ -48,8 +48,8 @@ export function DiscoveryResults({
 							{instrument.restriction &&
 								(!instrument.tradable ||
 									sharedRules.get(instrument.market) !==
-										instrument.restriction) && (
-									<small>{instrument.restriction}</small>
+										ruleText(instrument.restriction)) && (
+									<small>{ruleText(instrument.restriction)}</small>
 								)}
 						</span>
 					</button>

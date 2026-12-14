@@ -135,8 +135,8 @@ test("资产缓存、首次失败、会话恢复和双后台停滞均通过实�
 			.click();
 		await expectPage(assets).toBeVisible();
 		const health = page.getByRole("region", { name: "后台处理状态" });
-		await expectPage(health).toContainText("交易处理 · 准备中");
-		await expectPage(health).toContainText("计划观察 · 准备中");
+		await expectPage(health).not.toContainText("交易处理 · 准备中");
+		await expectPage(health).not.toContainText("计划观察 · 准备中");
 		healthFailure = true;
 		assetFailure = true;
 		await refresh.click();
@@ -156,8 +156,8 @@ test("资产缓存、首次失败、会话恢复和双后台停滞均通过实�
 		await cachedError.getByRole("button", { name: /重试/ }).click();
 		await refresh.click();
 		await expectPage(cachedError).toHaveCount(0);
-		await expectPage(health).toContainText("交易处理 · 正常");
-		await expectPage(health).toContainText("计划观察 · 正常");
+		await expectPage(health).not.toContainText("交易处理 · 正常");
+		await expectPage(health).not.toContainText("计划观察 · 正常");
 		await expectPage(health).not.toContainText("可能延迟");
 		lastRun = new Date(
 			(await page.evaluate(() => Date.now())) - 181000,

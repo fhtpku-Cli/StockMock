@@ -1,5 +1,6 @@
+import { useSecurityPrice } from "./InstrumentCatalog";
 import { useState } from "react";
-import { errorMessage, price, time } from "./api";
+import { errorMessage, sourceName, time } from "./api";
 import { Pagination } from "./Pagination";
 import { PlanForm } from "./PlanForm";
 import { PlanSummary } from "./PlanSummary";
@@ -16,6 +17,7 @@ export function Plans({
 	readonly symbol: string;
 	readonly currency: string;
 }) {
+	const priceFor = useSecurityPrice();
 	const online = useOnline();
 	const plans = usePages(
 		["plans", symbol],
@@ -93,13 +95,14 @@ export function Plans({
 								<p>{plan.monitoring.message || "正在等待可用的有效行情。"}</p>
 								{plan.monitoring.price && (
 									<p>
-										样本报价 {price(plan.monitoring.price, plan.currency)} ·
+										当时报价{" "}
+										{priceFor(symbol, plan.monitoring.price, plan.currency)} ·
 										市场时间 {time(plan.monitoring.market_time)}（北京时间） ·{" "}
-										{plan.monitoring.source || "未记录来源"}
+										{sourceName(plan.monitoring.source)}
 									</p>
 								)}
 								<p className="footnote">
-									只根据实际观察到的有效样本提示，不代表精准触价或连续监控。
+									只根据实际取得的有效行情提示，不代表精准触价或连续监控。
 								</p>
 							</div>
 						)}

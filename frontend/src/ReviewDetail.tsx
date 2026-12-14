@@ -1,7 +1,8 @@
+import { useSecurityPrice, SecurityName } from "./InstrumentCatalog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { z } from "zod";
-import { api, errorMessage, money, time } from "./api";
+import { api, errorMessage, money, time, sourceName } from "./api";
 import { ConclusionForm } from "./ConclusionForm";
 import type { alertSchema } from "./planSchema";
 import { ReviewCurrentPlan } from "./ReviewCurrentPlan";
@@ -84,6 +85,7 @@ export function ReviewDetail({
 	readonly target: ReviewTarget;
 	readonly alert?: z.infer<typeof alertSchema>;
 }) {
+	const priceFor = useSecurityPrice();
 	const query = useQuery({
 		queryKey: [
 			"review-detail",
@@ -112,7 +114,8 @@ export function ReviewDetail({
 							: alert.condition === "target"
 								? "到目标参考价"
 								: "到止损参考价"}{" "}
-						· 价格 {alert.price ?? "未记录"} · {alert.source ?? "来源未记录"}
+						· 价格 {priceFor(alert.symbol, alert.price)} ·{" "}
+						{sourceName(alert.source)}
 					</p>
 					<p>
 						市场时间 {time(alert.market_time)} · 观察时间{" "}
@@ -211,7 +214,12 @@ function DetailContent({
 			<section>
 				<div className="plan-heading">
 					<strong>
-						{review.symbol ?? "未知证券"} · {plan ? "计划复盘" : "委托复盘"}
+						{review.symbol ? (
+							<SecurityName symbol={review.symbol} />
+						) : (
+							"未知证券"
+						)}{" "}
+						· {plan ? "计划复盘" : "委托复盘"}
 					</strong>
 					<Badge>{reviewStateNames[review.review_state]}</Badge>
 				</div>

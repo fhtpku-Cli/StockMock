@@ -178,7 +178,7 @@ test("默认展开最近一段，其余段折叠为一行摘要", async () => {
 	expect(html).toContain(
 		"第 2 段 · 进行中 · 11/26 首买 · 已持有 1 天 · 买 2 次 卖 0 次",
 	);
-	expect(html).toContain("买入 100 股/份 × US$100.500");
+	expect(html).toContain("买入 100 股/份 × US$100.50");
 	expect(html).toContain("费用 US$5.03");
 	// 其余段折叠：只显示一行摘要（含边界说明），不渲染该段时间线。
 	expect(html).toContain(
@@ -214,12 +214,12 @@ test("重放与当前持仓不一致时顶部文字说明，段外事件单列",
 	expect(html).not.toContain("段内最大持仓 200");
 });
 
-test("本轮无成交与调整时不占位", async () => {
+test("无成交与调整时展开持仓记录给出空态", async () => {
 	episodesResponse = episodesSchema.parse({
 		...payload,
 		episodes: [],
 		outside_events: [],
 	});
 	await load();
-	expect(markup()).toBe("");
+	expect(markup()).toContain("本轮暂无成交或调整记录");
 });

@@ -17,3 +17,130 @@
 @import "./styles/analysis.css";
 
 @import "./styles/episodes.css";
+
+.daily-change,
+.review-state {
+	display: flex;
+	align-items: center;
+	gap: var(--s2);
+	flex-wrap: wrap;
+	margin-bottom: var(--s2);
+}
+.daily-change strong {
+	font-size: 18px;
+	font-variant-numeric: tabular-nums;
+}
+.daily-change small {
+	font-size: 12px;
+	color: var(--muted);
+}
+.review-state select {
+	min-width: 0;
+	width: auto;
+	max-width: 100%;
+}
+.detail-group {
+	border-top: 1px solid var(--line);
+}
+.detail-group > summary {
+	font-size: 14px;
+	color: var(--ink);
+	font-weight: 550;
+}
+.detail-group[open] {
+	padding-bottom: var(--s4);
+}
+.detail-group .section-heading {
+	margin-top: var(--s3);
+}
+.instrument-rule-source a {
+	display: inline-flex;
+	min-height: 44px;
+	align-items: center;
+	color: var(--accent);
+}
+.detail-holding {
+	font-variant-numeric: tabular-nums;
+}
+.order-top > div {
+	flex-wrap: wrap;
+	gap: var(--s2);
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.order-top .badge {
+	align-self: flex-start;
+}
+.positions-panel {
+	margin-bottom: var(--s4);
+}
+.discovery-detail-actions {
+	margin-bottom: var(--s3);
+}
+@media (max-width: 700px) and (max-height: 680px) {
+	.page-content:has(.asset-hero) .page-heading {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+}
+@media (max-width: 700px) {
+	.page-content {
+		padding-top: var(--s3);
+	}
+	.page-heading {
+		margin-bottom: var(--s3);
+	}
+	.page-heading p {
+		display: none;
+	}
+	.asset-hero {
+		padding: var(--s4);
+		margin-bottom: 0;
+	}
+	.asset-value {
+		font-size: 32px;
+		margin: var(--s1) 0;
+	}
+	.daily-change {
+		font-size: 13px;
+		gap: 0 var(--s2);
+	}
+	.daily-change strong {
+		font-size: 16px;
+	}
+	.hero-cash {
+		margin-top: var(--s2);
+		padding-top: var(--s2);
+	}
+	.hero-cash dd {
+		font-size: 15px;
+	}
+	.positions-panel {
+		padding: var(--s3) var(--s4);
+	}
+	.discovery-detail-actions {
+		gap: var(--s2);
+	}
+	.discovery-detail-actions > button {
+		flex: 1 1 auto;
+		padding-inline: var(--s2);
+	}
+	.order-details {
+		gap: var(--s1) var(--s3);
+	}
+	.review-filter-options {
+		margin-bottom: var(--s1);
+	}
+	.review-toolbar {
+		margin-bottom: var(--s3);
+	}
+	.order-row {
+		padding-block: var(--s3);
+	}
+	.order-top > div {
+		flex-direction: row;
+	}
+}

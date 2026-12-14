@@ -85,8 +85,8 @@ export function changeDisplay(
 			percent: `${sign === "up" ? "+" : ""}${Number(value.change_percent).toFixed(2)}%`,
 			direction: sign,
 			base: value.change_base_day
-				? `相对供应商昨收（${monthDay(value.change_base_day)}）`
-				: "相对供应商昨收",
+				? `较前一交易日收盘（${monthDay(value.change_base_day)}）`
+				: "较前一交易日收盘",
 		};
 	}
 	return {

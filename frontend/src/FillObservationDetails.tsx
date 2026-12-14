@@ -1,3 +1,4 @@
+import { sourceName } from "./api";
 import type { FillObservation } from "./schema";
 
 export const fillObservationNotice =
@@ -14,7 +15,9 @@ const observationTime = new Intl.DateTimeFormat("zh-CN", {
 });
 export function FillObservationDetails({
 	observation,
+	showCommonRule = true,
 }: {
+	readonly showCommonRule?: boolean;
 	readonly observation: FillObservation | null | undefined;
 }) {
 	if (!observation)
@@ -24,7 +27,7 @@ export function FillObservationDetails({
 			<dl className="summary-list">
 				<div>
 					<dt>成交行情来源</dt>
-					<dd>{observation.source}</dd>
+					<dd>{sourceName(observation.source)}</dd>
 				</div>
 				<div>
 					<dt>行情区间（北京时间）</dt>
@@ -38,16 +41,18 @@ export function FillObservationDetails({
 					<dd>{observationTime.format(new Date(observation.retrieved_at))}</dd>
 				</div>
 				<div>
-					<dt>采用价格</dt>
+					<dt>采用价格（原值）</dt>
 					<dd>
 						{observation.price} {observation.currency}
 					</dd>
 				</div>
 			</dl>
-			<p className="footnote">
-				{fillObservationNotice}{" "}
-				供应商可能继续修订行情，因此本笔成交依据可能与后来修订的历史图表不同；不按图中高低价补成交。
-			</p>
+			{showCommonRule && (
+				<p className="footnote">
+					{fillObservationNotice}{" "}
+					供应商可能继续修订行情，因此本笔成交依据可能与后来修订的历史图表不同；不按图中高低价补成交。
+				</p>
+			)}
 		</>
 	);
 }

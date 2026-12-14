@@ -3,7 +3,12 @@ import { Alerts } from "./Alerts";
 import { api, errorMessage, money, price, time } from "./api";
 import { ChangeLine } from "./ChangeLine";
 import { Episodes } from "./Episodes";
-import { canVerifyOnBuy, tradingLabel } from "./instrumentAdmission";
+import {
+	canVerifyOnBuy,
+	tradingLabel,
+	quoteNote,
+	ruleText,
+} from "./instrumentAdmission";
 import { MarketSession } from "./MarketSession";
 import { changeDisplay } from "./marketView";
 import { Plans } from "./Plans";
@@ -80,14 +85,43 @@ export function Detail({
 						/>
 					)}
 					<p className="footnote">
-						报价时间 {time(quote.data.market_time)}（北京时间） ·{" "}
-						{quote.data.source}
+						报价时间 {time(quote.data.market_time)}（北京时间） · 第三方行情
 					</p>
-					<p className="notice">
-						{quote.data.message || "行情可能存在延迟，请以报价时间判断时效。"}
-					</p>
+					{!instrument.tradable && (
+						<p className="notice">
+							{quoteNote(quote.data.message || instrument.restriction || "")}
+						</p>
+					)}
 				</>
 			)}
+			<p className="detail-holding">
+				我的持仓 ·{" "}
+				{portfolio.isError
+					? "暂不可用"
+					: portfolio.isPending
+						? "正在读取…"
+						: position
+							? `${position.quantity} 股 / 份 · 可卖 ${position.sellable}`
+							: "暂无持仓"}
+				{portfolio.isSuccess && position && (
+					<>
+						{" "}
+						· 单位成本{" "}
+						{price(
+							position.average_cost,
+							position.currency,
+							instrument.currency === "USD"
+								? undefined
+								: (tickSize ?? undefined),
+						)}{" "}
+						· 浮动收益{" "}
+						<SignedValue
+							value={position.pnl}
+							text={money(position.pnl, position.currency)}
+						/>
+					</>
+				)}
+			</p>
 			<div className="button-row discovery-detail-actions">
 				<button
 					type="button"
@@ -118,105 +152,117 @@ export function Detail({
 					模拟卖出
 				</button>
 			</div>
-			<p className="footnote">常规交易时段 · 当日有效 · 延迟成交与撤单</p>
-			<div className="section-heading">
-				<h3>历史收盘价</h3>
-				<span className="muted">日线</span>
-			</div>
-			{history.isPending ? (
-				<Loading />
-			) : history.isError ? (
-				<ErrorNotice
-					message="历史价格与成交量暂不可用。"
-					retry={() => void history.refetch()}
-				/>
-			) : (
-				<PriceHistory
-					key={instrument.symbol}
-					symbol={instrument.symbol}
-					name={instrument.name}
-					market={instrument.market}
-					currency={instrument.currency}
-					tickSize={tickSize ?? null}
-					rows={history.data}
-				/>
-			)}
-			<MarketSession market={instrument.market} symbol={instrument.symbol} />
-			<Plans symbol={instrument.symbol} currency={instrument.currency} />
-			<Alerts symbol={instrument.symbol} />
-			<Episodes symbol={instrument.symbol} onLocateOrder={onLocateOrder} />
-			<dl className="summary-list">
-				{instrument.min_buy_quantity != null &&
-					instrument.quantity_step != null && (
-						<div>
-							<dt>买入数量规则</dt>
-							<dd>
-								{instrument.min_buy_quantity} 股 / 份起，每次递增{" "}
-								{instrument.quantity_step} 股 / 份
-							</dd>
-						</div>
-					)}
-				<div>
-					<dt>每手数量</dt>
-					<dd>
-						{instrument.lot_size === null
-							? "待核验"
-							: `${instrument.lot_size} 股 / 份`}
-					</dd>
-				</div>
-				<div>
-					<dt>最小价位</dt>
-					<dd>
-						{tickSize === null
-							? "待核验"
-							: `${tickSize} ${instrument.currency}`}
-						{instrument.tick_rule === "HK" ? "（随价格区间变化）" : ""}
-					</dd>
-				</div>
-				<div>
-					<dt>模拟费用</dt>
-					<dd>
-						{instrument.tradable
-							? "买卖各 0.05%"
-							: verifyOnBuy
-								? "核验通过后买卖各 0.05%"
-								: "仅观察，暂不适用"}
-					</dd>
-				</div>
-			</dl>
-			{instrument.rule_source && (
-				<p className="footnote instrument-rule-source">
-					证券资料与规则来源：{instrument.rule_source} · 核对日期{" "}
-					{instrument.verified_on ?? "未注明"}
-				</p>
-			)}
-			{instrument.restriction &&
-				(!quote.isSuccess || instrument.restriction !== quote.data.message) && (
-					<p className="notice">{instrument.restriction}</p>
+			<details className="detail-group">
+				<summary>行情与交易时段</summary>
+				{instrument.tradable && quote.data && (
+					<p className="footnote">{quoteNote(quote.data.message)}</p>
 				)}
-			{position && (
+				<div className="section-heading">
+					<h3>历史收盘价</h3>
+					<span className="muted">日线</span>
+				</div>
+				{history.isPending ? (
+					<Loading />
+				) : history.isError ? (
+					<ErrorNotice
+						message="历史价格与成交量暂不可用。"
+						retry={() => void history.refetch()}
+					/>
+				) : (
+					<PriceHistory
+						key={instrument.symbol}
+						symbol={instrument.symbol}
+						name={instrument.name}
+						market={instrument.market}
+						currency={instrument.currency}
+						tickSize={tickSize ?? null}
+						rows={history.data}
+					/>
+				)}
+				<MarketSession market={instrument.market} symbol={instrument.symbol} />
+			</details>
+			<details className="detail-group">
+				<summary>计划与提示</summary>
+				<Plans symbol={instrument.symbol} currency={instrument.currency} />
+				<Alerts symbol={instrument.symbol} />
+			</details>
+			<details className="detail-group">
+				<summary>持仓记录</summary>
+				{position && (
+					<p className="footnote">
+						含费用的单位成本原值 {position.average_cost} {position.currency}
+					</p>
+				)}
+				<Episodes
+					tickSize={
+						instrument.currency === "USD" ? undefined : (tickSize ?? undefined)
+					}
+					symbol={instrument.symbol}
+					onLocateOrder={onLocateOrder}
+				/>
+			</details>
+			<details className="detail-group">
+				<summary>交易规则</summary>
+				{instrument.tradable && (
+					<p className="footnote">
+						常规交易时段 · 当日有效 · 成交与撤单可能延迟
+					</p>
+				)}
 				<dl className="summary-list">
+					{instrument.min_buy_quantity != null &&
+						instrument.quantity_step != null && (
+							<div>
+								<dt>买入数量规则</dt>
+								<dd>
+									{instrument.min_buy_quantity} 股 / 份起，每次递增{" "}
+									{instrument.quantity_step} 股 / 份
+								</dd>
+							</div>
+						)}
 					<div>
-						<dt>当前持仓 / 可卖</dt>
+						<dt>每手数量</dt>
 						<dd>
-							{position.quantity} / {position.sellable}
+							{instrument.lot_size === null
+								? "待核验"
+								: `${instrument.lot_size} 股 / 份`}
 						</dd>
 					</div>
 					<div>
-						<dt>每股成本（含费用）</dt>
-						<dd>{price(position.average_cost, position.currency)}</dd>
+						<dt>最小价位</dt>
+						<dd>
+							{tickSize === null
+								? "待核验"
+								: `${tickSize} ${instrument.currency}`}
+							{instrument.tick_rule === "HK" ? "（随价格区间变化）" : ""}
+						</dd>
 					</div>
 					<div>
-						<dt>参考浮动收益</dt>
+						<dt>模拟费用</dt>
 						<dd>
-							<SignedValue
-								value={position.pnl}
-								text={money(position.pnl, position.currency)}
-							/>
+							{instrument.tradable
+								? "买卖各 0.05%"
+								: verifyOnBuy
+									? "核验通过后买卖各 0.05%"
+									: "仅观察，暂不适用"}
 						</dd>
 					</div>
 				</dl>
-			)}
+				{instrument.rule_source && (
+					<p className="footnote instrument-rule-source">
+						{instrument.rule_source.startsWith("https://") && (
+							<a href={instrument.rule_source} target="_blank" rel="noreferrer">
+								查看证券规则来源
+							</a>
+						)}{" "}
+						核对日期 {instrument.verified_on ?? "未注明"}
+					</p>
+				)}
+				{instrument.restriction &&
+					(!quote.isSuccess ||
+						instrument.restriction !== quote.data.message) && (
+						<p className="footnote">{ruleText(instrument.restriction)}</p>
+					)}
+			</details>
 			{toggle.isError && <ErrorNotice message={errorMessage(toggle.error)} />}
 		</Modal>
 	);

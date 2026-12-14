@@ -1,3 +1,4 @@
+import { sourceName } from "./api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError, api, errorMessage, money } from "./api";
@@ -80,7 +81,7 @@ export function Cash({ onClose }: { readonly onClose: () => void }) {
 						<p key={rate.currency}>
 							1 {rate.currency} = {fxRate(rate.cny_per_unit)} CNY
 							<small>
-								{rate.source} · {fxDate(rate.market_time)}
+								{sourceName(rate.source)} · {fxDate(rate.market_time)}
 							</small>
 						</p>
 					))}

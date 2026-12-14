@@ -1,7 +1,8 @@
+import { useSecurityPrice } from "./InstrumentCatalog";
 import { CaretDown, CaretUp } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api, errorMessage, fullTime, price } from "./api";
+import { api, errorMessage, fullTime, orderReason } from "./api";
 import {
 	endingChanges,
 	endingStatus,
@@ -31,6 +32,7 @@ export function RecentEndings({
 		refetchInterval: 30000,
 	});
 	// 进入资产页时读取一次已看到位置；本次停留期间的「新」标记保持不变。
+	const priceFor = useSecurityPrice();
 	const [seen] = useState(() => readSeenEndedAt(roundId));
 	const [chosen, setChosen] = useState<boolean | null>(null);
 	const items = query.data?.items ?? [];
@@ -81,6 +83,7 @@ export function RecentEndings({
 						<ul className="recent-endings-list">
 							{items.map((item) => {
 								const changes = endingChanges(item);
+								const reason = orderReason(item.status_reason);
 								return (
 									<li key={item.order_id} data-ending-id={item.order_id}>
 										<div className="recent-ending-top">
@@ -108,12 +111,17 @@ export function RecentEndings({
 											{item.fill_price && (
 												<span>
 													{" "}
-													成交价 {price(item.fill_price, item.currency)}
+													成交价{" "}
+													{priceFor(
+														item.symbol,
+														item.fill_price,
+														item.currency,
+													)}
 												</span>
 											)}
 										</p>
 										<small>结束于 {fullTime(item.ended_at)}（北京时间）</small>
-										{item.status_reason && <small>{item.status_reason}</small>}
+										{reason && <small>{reason}</small>}
 										<ul
 											className="recent-ending-changes"
 											aria-label="资金或持仓变化"

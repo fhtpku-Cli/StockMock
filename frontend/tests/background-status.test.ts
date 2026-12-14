@@ -108,7 +108,7 @@ describe("后台首轮等待计时", () => {
 		const trade = await refresh();
 		expect(trade.tradeObservedAt).toBeNull();
 		expect(trade.planObservedAt).toBe(beginning);
-		expect(markup()).toContain("交易处理 · 正常");
+		expect(markup()).not.toContain("交易处理 · 正常");
 		expect(markup()).toContain("计划观察 · 可能延迟");
 		health.plan_worker = {
 			last_run: new Date(now).toISOString(),
@@ -140,6 +140,6 @@ describe("后台首轮等待计时", () => {
 		expect(second.planObservedAt).toBe(beginning + 120000);
 		now += 60000;
 		expect(markup()).toContain("交易处理 · 可能延迟");
-		expect(markup()).toContain("计划观察 · 准备中");
+		expect(markup()).not.toContain("计划观察 · 准备中");
 	});
 });

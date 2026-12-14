@@ -45,7 +45,11 @@ export function Settings({
 	});
 	return (
 		<>
-			<Modal title="练习设置" onClose={onClose}>
+			<Modal
+				title="练习设置"
+				onClose={onClose}
+				closeDisabled={reset.isPending || logout.isPending}
+			>
 				<div className="settings-section">
 					<h3>练习轮次</h3>
 					{rounds.isPending ? (
@@ -125,9 +129,7 @@ export function Settings({
 					{reset.isError && <ErrorNotice message={errorMessage(reset.error)} />}
 				</div>
 				<p className="footnote">
-					手机需先打开已配置的私人访问地址并登录；不能使用手机自己的
-					localhost。iPhone 在 Safari 分享菜单选择“添加到主屏幕”，Android
-					在浏览器菜单选择安装。交易需要联网，账户不做离线缓存。后台处理依赖电脑服务保持运行，电脑休眠或服务停止时不会继续处理。
+					手机和电脑登录同一个云端账户。电脑关机后，云端仍会处理模拟委托和计划提示。交易需联网，账户不做离线缓存。港股可查看报价与日线，暂不提供分时行情和模拟交易。
 				</p>
 			</Modal>
 			{adjusting && <Adjustments onClose={() => setAdjusting(false)} />}

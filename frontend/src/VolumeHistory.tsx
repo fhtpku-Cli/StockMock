@@ -15,7 +15,7 @@ export function VolumeHistory({
 	readonly market: string;
 }) {
 	const dateId = useId();
-	const source = market === "US" ? "新浪日线" : "腾讯日线";
+
 	return (
 		<section aria-label="日成交量">
 			<div className="section-heading">
@@ -47,9 +47,11 @@ export function VolumeHistory({
 							<dd>{formatPrice(selected.close)}</dd>
 						</div>
 						<div>
-							<dt>成交量（来源单位）</dt>
+							<dt>成交量</dt>
 							<dd>
 								{String(selected.volume)
+									.replace(/(\.\d*?)0+$/, "$1")
+									.replace(/\.$/, "")
 									.split(".")
 									.map((part, index) =>
 										index === 0
@@ -61,8 +63,7 @@ export function VolumeHistory({
 						</div>
 					</dl>
 					<p className="footnote">
-						{source} · {selected.time.slice(0, 10)}
-						（市场当地日期）。保留来源单位，未换算为股或份；可对照同一标的各日数据，不同市场或来源不可直接比较。
+						成交量沿用行情方的单位，未换算为股或份，只适合同一证券逐日比较。
 					</p>
 				</>
 			) : (

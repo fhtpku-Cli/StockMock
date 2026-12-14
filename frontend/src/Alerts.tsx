@@ -1,3 +1,4 @@
+import { useSecurityPrice } from "./InstrumentCatalog";
 import {
 	useInfiniteQuery,
 	useMutation,
@@ -5,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useState } from "react";
 import type { z } from "zod";
-import { api, errorMessage, time } from "./api";
+import { api, errorMessage, time, sourceName } from "./api";
 import { CsvDownload } from "./CsvDownload";
 import { Pagination } from "./Pagination";
 import { alertPageSchema, alertSchema } from "./planSchema";
@@ -34,6 +35,7 @@ export function Alerts({
 	> | null>(null);
 	const [unreadOnly, setUnreadOnly] = useState(!roundId);
 	const online = useOnline();
+	const priceFor = useSecurityPrice();
 	const client = useQueryClient();
 	const params = new URLSearchParams({ unread_only: String(unreadOnly) });
 	if (symbol) params.set("symbol", symbol);
@@ -92,12 +94,14 @@ export function Alerts({
 			className="alerts-panel"
 			action={<Badge>{query.data?.pages[0]?.unread_count ?? "—"} 条未读</Badge>}
 		>
-			<CsvDownload
-				path={`alerts/export.csv${roundId ? `?round_id=${encodeURIComponent(roundId)}` : ""}`}
-				name="alerts.csv"
-			>
-				导出提示
-			</CsvDownload>
+			{items.length > 0 && (
+				<CsvDownload
+					path={`alerts/export.csv${roundId ? `?round_id=${encodeURIComponent(roundId)}` : ""}`}
+					name="alerts.csv"
+				>
+					导出提示
+				</CsvDownload>
+			)}
 			<fieldset className="segmented alert-filter" aria-label="筛选计划提示">
 				<button
 					type="button"
@@ -128,7 +132,6 @@ export function Alerts({
 			{query.isSuccess && items.length === 0 && (
 				<p className="footnote">
 					{unreadOnly ? "暂无未读提示。" : "尚无提示记录。"}
-					进行中的计划到复盘日或观察到有效到价样本后，会出现在这里。
 				</p>
 			)}
 			<div className="alert-list">
@@ -159,9 +162,8 @@ export function Alerts({
 						)}
 						{item.market_time && (
 							<p className="footnote">
-								观察样本 {item.price ?? "未记录"} · 市场时间{" "}
-								{time(item.market_time)}（北京时间） ·{" "}
-								{item.source || "来源未记录"}
+								当时报价 {priceFor(item.symbol, item.price)} · 市场时间{" "}
+								{time(item.market_time)}（北京时间） · {sourceName(item.source)}
 							</p>
 						)}
 						<p className="footnote">
@@ -192,7 +194,7 @@ export function Alerts({
 					</article>
 				))}
 			</div>
-			{query.data && (
+			{query.data && items.length > 0 && (
 				<Pagination
 					count={items.length}
 					total={query.data.pages[0]?.total ?? 0}

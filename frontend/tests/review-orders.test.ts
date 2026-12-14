@@ -77,7 +77,7 @@ describe("复盘关联委托概览", () => {
 		]);
 	});
 
-	it("跨年时间显示北京时间年份，成交价保留原小数位", () => {
+	it("跨年时间显示北京时间年份，成交价按价位显示且保留精确值", () => {
 		// Given: 六位成交价和与提交时间不同的市场成交时间。
 		const filled: Order = {
 			...order,
@@ -89,11 +89,12 @@ describe("复盘关联委托概览", () => {
 		const html = renderToStaticMarkup(
 			createElement(ReviewOrderSummary, { order: filled }),
 		);
-		// Then: 两个时刻不混用，价格不截成两位。
+
 		expect(html).toContain("2026-01-01 00:00:00");
 		expect(html).toContain("2026-01-02 00:00:00");
 		expect(html).toContain("北京时间");
-		expect(html).toContain("1.234567");
+		expect(html).toContain('title="1.234567"');
+		expect(html).toContain("US$1.23");
 		expect(html).toContain("USD");
 	});
 

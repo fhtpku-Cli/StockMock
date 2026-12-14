@@ -16,6 +16,7 @@ import {
 	price,
 	SESSION_EXPIRED,
 } from "./api";
+import { quoteNote } from "./instrumentAdmission";
 import { PlanPicker } from "./PlanPicker";
 import {
 	clearPendingOrder,
@@ -135,6 +136,40 @@ export function Trade({
 		reviewDate: "",
 		requestId: crypto.randomUUID(),
 	});
+	const priceTouched = useRef(false);
+	useEffect(() => {
+		const ref = quote.data;
+		if (
+			!online ||
+			original ||
+			priceTouched.current ||
+			!quote.isSuccess ||
+			quote.isFetching ||
+			!ref?.limit_reference ||
+			ref.status !== "reference" ||
+			!instrument.tradable ||
+			ref.symbol !== instrument.symbol ||
+			ref.currency !== instrument.currency ||
+			Number(ref.limit_reference) <= 0 ||
+			Number(ref.limit_reference) !== Number(ref.price) ||
+			draft.type !== "limit"
+		)
+			return;
+		const value = ref.limit_reference;
+		setDraft((previous) =>
+			previous.price || priceTouched.current
+				? previous
+				: { ...previous, price: value },
+		);
+	}, [
+		online,
+		original,
+		quote.data,
+		quote.isSuccess,
+		quote.isFetching,
+		instrument,
+		draft.type,
+	]);
 	const client = useQueryClient();
 	const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
 	const [planBlocked, setPlanBlocked] = useState(Boolean(original?.plan_id));
@@ -465,13 +500,13 @@ export function Trade({
 				<p>
 					参考报价 ·{" "}
 					{quote.isSuccess && online
-						? `${price(quote.data.price, quote.data.currency, quote.data.tick_size ?? instrument.tick_size ?? undefined)} · ${fullTime(quote.data.market_time)}（北京时间） · ${quote.data.source}`
+						? `${price(quote.data.price, quote.data.currency, quote.data.tick_size ?? instrument.tick_size ?? undefined)} · ${fullTime(quote.data.market_time)}（北京时间）`
 						: quote.isPending && online
 							? "读取中…"
 							: "暂不可用"}
 				</p>
 				{quote.isSuccess && online && quote.data.message && (
-					<p>{quote.data.message}</p>
+					<p>{quoteNote(quote.data.message)}</p>
 				)}
 				<p>
 					{side === "buy"
@@ -645,7 +680,11 @@ export function Trade({
 									id="limit"
 									inputMode="decimal"
 									type="number"
-									min={instrument.tick_size}
+									min={
+										instrument.tick_rule === "US"
+											? "0.0001"
+											: instrument.tick_size
+									}
 									step={
 										instrument.tick_rule === "HK" ||
 										instrument.tick_rule === "US"
@@ -654,7 +693,10 @@ export function Trade({
 									}
 									required
 									value={draft.price}
-									onChange={(e) => change({ price: e.target.value })}
+									onChange={(e) => {
+										priceTouched.current = true;
+										change({ price: e.target.value });
+									}}
 								/>
 							</div>
 						)}
@@ -810,6 +852,9 @@ export function Trade({
 						className="trade-preview-start"
 					>
 						<TradePreview
+							tickSize={
+								instrument.currency === "USD" ? undefined : instrument.tick_size
+							}
 							orderType={draft.type}
 							preview={preview.data}
 							currency={instrument.currency}

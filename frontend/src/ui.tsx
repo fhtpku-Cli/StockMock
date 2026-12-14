@@ -131,6 +131,12 @@ export function Modal({
 				if (!closeDisabled) onClose();
 			}}
 			onKeyDown={(event) => {
+				if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+					event.stopPropagation();
+					event.preventDefault();
+					if (!closeDisabled && !event.repeat) onClose();
+					return;
+				}
 				if (event.key !== "Tab") return;
 				event.stopPropagation();
 				const dialog = event.currentTarget;

@@ -60,20 +60,18 @@ function WorkerStatus({
 		return () => window.clearTimeout(timer);
 	}, [deadline]);
 	const delayed = now >= deadline;
+	const normal = status === "running" || status === "starting";
+	if (!delayed && normal) return null;
 	return (
 		<div className="worker">
 			<Clock size={16} />
 			<span>
 				{name} ·{" "}
-				{delayed && (status === "running" || status === "starting")
+				{normal
 					? "可能延迟"
-					: status === "running"
-						? "正常"
-						: status === "starting"
-							? "准备中"
-							: status.startsWith(name)
-								? status.slice(name.length)
-								: status}
+					: status.startsWith(name)
+						? status.slice(name.length)
+						: status}
 				{" · "}
 				{time(lastRun)}
 				{delayed && " · 已超过三分钟未见更新，请刷新核对"}
@@ -138,9 +136,7 @@ export function GapDetails({
 		<>
 			<ul className="worker-gap-list" id="worker-gaps-detail">
 				{gaps.slice(0, 5).map((gap) => (
-					<li key={`${gap.started_at}-${gap.ended_at}`}>
-						{gapLineText(gap)}
-					</li>
+					<li key={`${gap.started_at}-${gap.ended_at}`}>{gapLineText(gap)}</li>
 				))}
 			</ul>
 			{count > gaps.length && (
@@ -195,7 +191,7 @@ export function BackgroundStatus() {
 					retry={() => void query.refetch()}
 				/>
 			)}
-			{query.isPending && <p className="footnote">正在读取后台状态…</p>}
+
 			{query.data && (
 				<>
 					<WorkerStatus

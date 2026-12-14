@@ -2,6 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError, api, errorMessage, time } from "./api";
 import { CsvDownload } from "./CsvDownload";
+import { SecurityName } from "./InstrumentCatalog";
 import { Pagination } from "./Pagination";
 import { ReviewModal } from "./ReviewDetail";
 import {
@@ -71,38 +72,31 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 	};
 	return (
 		<Panel title={roundId ? "历史计划与交易复盘" : "计划与交易复盘"}>
-			<fieldset className="segmented review-counts" aria-label="复盘状态">
-				{(
-					[
-						"todo",
-						"all",
-						"pending",
-						"needs_update",
-						"reviewed",
-						"not_due",
-					] as const
-				).map((key) => (
-					<button
-						type="button"
-						aria-pressed={state === key}
-						key={key}
-						onClick={() => {
-							setState(key);
-							refresh();
-						}}
-					>
-						{key === "todo"
-							? "全部待办"
-							: key === "all"
-								? "全部状态"
-								: `${reviewStateNames[key]} · ${first?.counts[key] ?? "—"}`}
-					</button>
-				))}
-			</fieldset>
+			<label className="review-state">
+				复盘状态
+				<select
+					value={state}
+					onChange={(event) => {
+						setState(event.target.value);
+						refresh();
+					}}
+				>
+					<option value="todo">待处理（待复盘和需更新）</option>
+					<option value="all">全部记录</option>
+					{(["pending", "needs_update", "reviewed", "not_due"] as const).map(
+						(key) => (
+							<option value={key} key={key}>
+								{reviewStateNames[key]} · {first?.counts[key] ?? "—"}
+							</option>
+						),
+					)}
+				</select>
+			</label>
 			<details className="review-filter-options">
 				<summary>
 					按证券、市场和日期筛选{filterParams(filter).size ? "（已应用）" : ""}
 				</summary>
+				<p className="footnote">日期按最近一条记录的北京时间筛选。</p>
 				<ReviewFilters
 					value={draft}
 					onChange={setDraft}
@@ -116,28 +110,28 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 				<button type="button" className="button" onClick={refresh}>
 					刷新复盘列表
 				</button>
-				<CsvDownload
-					path={`plans/export.csv${roundId ? `?round_id=${encodeURIComponent(roundId)}` : ""}`}
-					name="plans.csv"
-				>
-					导出计划
-				</CsvDownload>
-				<CsvDownload
-					path={`reviews/export.csv${roundId ? `?round_id=${encodeURIComponent(roundId)}` : ""}`}
-					name="reviews.csv"
-				>
-					导出完整复盘
-				</CsvDownload>
-				<CsvDownload
-					path={`reviews/export.csv?${params}`}
-					name="filtered-reviews.csv"
-				>
-					导出筛选复盘
-				</CsvDownload>
+				<details className="reading-note">
+					<summary>导出</summary>
+					<CsvDownload
+						path={`plans/export.csv${roundId ? `?round_id=${encodeURIComponent(roundId)}` : ""}`}
+						name="plans.csv"
+					>
+						导出计划
+					</CsvDownload>
+					<CsvDownload
+						path={`reviews/export.csv${roundId ? `?round_id=${encodeURIComponent(roundId)}` : ""}`}
+						name="reviews.csv"
+					>
+						导出完整复盘
+					</CsvDownload>
+					<CsvDownload
+						path={`reviews/export.csv?${params}`}
+						name="filtered-reviews.csv"
+					>
+						导出筛选复盘
+					</CsvDownload>
+				</details>
 			</div>
-			<p className="footnote">
-				日期按最近一条记录的北京时间筛选。打开复盘可查看完整历史。
-			</p>
 			{roundNotice && (
 				<ErrorNotice message="练习轮次已变化，已重新读取列表，旧轮记录不会拼入新轮。" />
 			)}
@@ -160,8 +154,12 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 						>
 							<div className="plan-heading">
 								<strong>
-									{review.symbol ?? "未知证券"} ·{" "}
-									{review.plan ? "计划" : "未关联计划的委托"}
+									{review.symbol ? (
+										<SecurityName symbol={review.symbol} />
+									) : (
+										"未知证券"
+									)}{" "}
+									· {review.plan ? "计划" : "未关联计划的委托"}
 								</strong>
 								<Badge
 									tone={
@@ -205,7 +203,7 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 						</article>
 					))}
 			</div>
-			{first && (
+			{first && items.length > 0 && (
 				<Pagination
 					count={items.length}
 					total={first.total}

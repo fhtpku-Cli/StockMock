@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { marketName } from "./analysis";
 import { api, errorMessage } from "./api";
+import { isCommonRule, ruleText } from "./instrumentAdmission";
 import { DiscoveryResults } from "./DiscoveryResults";
 import type { Instrument } from "./schema";
 import { instrumentSchema, instrumentSearchSchema } from "./schema";
@@ -48,15 +49,18 @@ export function InstrumentList({
 	readonly pending: boolean;
 }) {
 	const [visible, setVisible] = useState(PAGE_SIZE);
+	const sharedRules = new Map<string, string>();
 	const ruleCounts = new Map<string, Map<string, number>>();
 	for (const item of items) {
 		if (!item.tradable || !item.restriction) continue;
 		const counts = ruleCounts.get(item.market) ?? new Map<string, number>();
-		counts.set(item.restriction, (counts.get(item.restriction) ?? 0) + 1);
+		const rule = ruleText(item.restriction);
+		if (isCommonRule(item)) sharedRules.set(item.market, rule);
+		counts.set(rule, (counts.get(rule) ?? 0) + 1);
 		ruleCounts.set(item.market, counts);
 	}
-	const sharedRules = new Map<string, string>();
 	for (const [market, counts] of ruleCounts) {
+		if (sharedRules.has(market)) continue;
 		const mostCommon = Array.from(counts).sort((a, b) => b[1] - a[1])[0];
 		if (mostCommon && mostCommon[1] > 1) sharedRules.set(market, mostCommon[0]);
 	}
@@ -256,14 +260,13 @@ export function Discover({
 					{(instruments.isPending || waiting) && <Loading />}
 					{trimmed && trimmed === query && onlineSearch.isError && (
 						<ErrorNotice
-							message={`在线搜索暂不可用：${errorMessage(onlineSearch.error)} 仍可使用已加载的本地结果。`}
+							message={`在线搜索暂不可用：${errorMessage(onlineSearch.error)} 仍可查看已加载的证券。`}
 							retry={() => void onlineSearch.refetch()}
 						/>
 					)}
 					{trimmed && trimmed === query && onlineSearch.isSuccess && (
 						<p className="footnote">
-							在线结果可能不完整，可输入准确代码缩小范围。来源：
-							{onlineSearch.data.source}
+							在线结果可能不完整，可输入准确代码缩小范围。
 						</p>
 					)}
 					{(filtered.length > 0 || (!waiting && !instruments.isPending)) && (

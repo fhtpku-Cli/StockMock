@@ -28,9 +28,7 @@ test("中断涉及市场用文字表达，unknown 表示时段无法确定", () 
 	expect(gapMarketsText(["US"])).toBe("涉及美股");
 	expect(gapMarketsText(["CN", "US"])).toBe("涉及A股、美股");
 	expect(gapMarketsText(["unknown"])).toBe("时段无法确定");
-	expect(gapMarketsText(["US", "unknown"])).toBe(
-		"涉及美股，部分时段无法确定",
-	);
+	expect(gapMarketsText(["US", "unknown"])).toBe("涉及美股，部分时段无法确定");
 	expect(gapMarketsText([])).toBe("");
 });
 
@@ -75,12 +73,14 @@ test("healthSchema 两字段可选，旧后端缺省按空处理", () => {
 	expect(modern.recent_gaps).toHaveLength(1);
 	expect(modern.gap_count_7d).toBe(1);
 	expect(
-		healthSchema.safeParse({ ...legacy, recent_gaps: [{ ...gap(), markets: ["XX"] }] })
-			.success,
+		healthSchema.safeParse({
+			...legacy,
+			recent_gaps: [{ ...gap(), markets: ["XX"] }],
+		}).success,
 	).toBe(false);
-	expect(
-		healthSchema.safeParse({ ...legacy, gap_count_7d: -1 }).success,
-	).toBe(false);
+	expect(healthSchema.safeParse({ ...legacy, gap_count_7d: -1 }).success).toBe(
+		false,
+	);
 });
 
 const OriginalRequest = globalThis.Request;
@@ -163,7 +163,7 @@ test("有中断时显示一句汇总与恢复说明，明细默认折叠", async
 	};
 	await load();
 	const html = markup();
-	expect(html).toContain("交易处理 · 正常");
+	expect(html).not.toContain("交易处理 · 正常");
 	expect(html).toContain(
 		"近 7 天交易时段内后台中断 2 次，最近一次 11/28 03:09–04:10（61 分钟，涉及美股）。",
 	);
