@@ -7,8 +7,8 @@ import type { Currency, LedgerState } from "../state";
 import type { LedgerStore } from "../store";
 import { D, money, sellable } from "../trading/accounting";
 import { active, micros, type Item } from "../trading/types";
-import { negative, total } from "./cash";
-import { pythonIso } from "./snapshots";
+import { dateInBeijing, negative, total } from "./cash";
+import { pythonIso, type Snapshot } from "./snapshots";
 
 export interface WorkerView {
   last_run: string | null;
@@ -88,7 +88,7 @@ export function health(store: LedgerStore, now: string, worker = initialWorker, 
     })),
   };
 }
-function stalePrice(item: Item, time: string, now: string) {
+export function stalePrice(item: Item, time: string, now: string) {
   const at = micros(time),
     current = micros(now);
   if (at > current) return true;
@@ -317,13 +317,35 @@ export async function readValuation(store: LedgerStore, ctx: AssetContext, now: 
   });
   return { state, ...(await value(state, actions, withDisplay ? ctx : { ...ctx, display: undefined }, now)) };
 }
+function dailyChange(store: LedgerStore, round: string, now: string, assets: string | null) {
+  if (assets === null) return null;
+  const day = dateInBeijing(now);
+  const [row] = store.snapshot((c) =>
+    c.all<{ data: string }>("SELECT data FROM snapshots WHERE round_id=? AND day=?", round, day),
+  );
+  if (!row) return null;
+  const point: Snapshot = JSON.parse(row.data);
+  const base = point.total_assets_cny;
+  if (
+    point.round_id !== round || point.day !== day || point.status !== "complete" ||
+    !base || !new D(base).gt(0) || dateInBeijing(point.captured_at) !== day ||
+    micros(point.captured_at) > micros(now)
+  ) return null;
+  const amount = money(new D(assets).minus(base)).toFixed(2);
+  return {
+    since: point.captured_at,
+    amount_cny: amount,
+    percent: new D(amount).times(100).div(base).toFixed(2),
+  };
+}
+
 export async function portfolio(store: LedgerStore, ctx: AssetContext, now: string) {
   for (let n = 0; n < 3; n++) {
     const { state, result, valuation } = await readValuation(store, ctx, now);
     const encoded = JSON.stringify(state);
     if (store.snapshot((c) => JSON.stringify(c.state())) === encoded) {
       cache.set(store, { state: encoded, value: { at: now, valuation } });
-      return result;
+      return { ...result, daily_change: dailyChange(store, state.id, now, result.total_assets_cny) };
     }
   }
   throw new DomainError("valuation_changed", "账户正在变化，请刷新重试", 409);

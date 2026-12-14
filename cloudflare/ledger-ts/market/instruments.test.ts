@@ -109,3 +109,29 @@ test("并发核验失败共享同一业务错误，后续核验仍可重新开�
   expect(reads).toBe(1);
   await expect(attempt()).rejects.toMatchObject({ code: "unverified_etf_rules" });
 });
+
+test("限价参考按证券价位精确代填，过期、超出价位和仅观察报价不代填", async () => {
+  const clock = () => Date.parse("2026-11-27T02:00:00Z");
+  const registry = new InstrumentRegistry(store(), "", clock);
+  async function reference(symbol: string, amount: string, time = "20261127100000") {
+    const fields = Array<string>(31).fill("");
+    fields[3] = amount;
+    fields[4] = "10";
+    fields[30] = time;
+    const client = new MarketClient({
+      async fetch() {
+        return new Response('v_' + registry.rule(symbol).provider_code + '="' + fields.join("~") + '";');
+      },
+    }, clock);
+    const response = await registry.route(new Request("http://local/api/instruments/" + symbol + "/quote"), client);
+    if (!response) throw Error("报价路由缺失");
+    return response.json();
+  }
+  expect(await reference("600519.SS", "10.500")).toMatchObject({ price: "10.500", limit_reference: "10.50" });
+  expect(await reference("600519.SS", "11.01")).toMatchObject({ limit_reference: null });
+  expect(await reference("600519.SS", "10.501")).toMatchObject({ limit_reference: null });
+  expect(await reference("510300.SS", "10.501")).toMatchObject({ limit_reference: "10.501" });
+  expect(await reference("510300.SS", "10.500", "20261127093000")).toMatchObject({ limit_reference: null });
+  expect(await reference("0700.HK", "10.50", "2026/11/27 10:00:00")).toMatchObject({ limit_reference: null });
+  expect(await reference("AAPL", "0.7891", "2026-11-25 16:00:00")).toMatchObject({ limit_reference: "0.7891" });
+});
