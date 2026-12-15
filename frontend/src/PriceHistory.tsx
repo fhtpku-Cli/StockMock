@@ -47,12 +47,15 @@ export function PriceHistory({
 	const last = visible.at(-1);
 	const intraday = last?.complete === false;
 	const formatPrice = (value: string) => {
-		const fraction = value.split(".")[1]?.length ?? 0;
-		const tickFraction = tickSize?.split(".")[1]?.length ?? 0;
+		const step =
+			currency === "HKD"
+				? (visible.find((row) => Number(row.close) === Number(value))
+						?.tick_size ?? tickSize)
+				: tickSize;
 		return price(
 			value,
 			currency,
-			tickFraction > fraction ? (tickSize ?? undefined) : undefined,
+			currency === "USD" ? undefined : (step ?? undefined),
 		);
 	};
 	const indexOf = new Map(visible.map((row, index) => [row.time, index]));
@@ -168,7 +171,7 @@ export function PriceHistory({
 			<p className="footnote">
 				未复权价格：分红、送转的除权日可能出现跳空，不代表当天真实涨跌。
 				{intraday &&
-					"最后一根为取得时的价格，是否已收盘未确认（日线缓存最长 1 小时，可能比页头价格旧）。"}
+					"最后一根为取得时的价格，是否已收盘未确认（日线最多延迟 1 小时更新，可能比页头价格旧）。"}
 				{last?.complete == null && "最后一根是否已收盘：未知。"}
 			</p>
 			<ReferenceLine
@@ -186,7 +189,7 @@ export function PriceHistory({
 									{mark.side === "buy" ? "▲" : "▼"}
 								</span>
 								{shortDay(mark.day)} {mark.side === "buy" ? "买入" : "卖出"}{" "}
-								{number(mark.quantity)} 股 @{price(mark.price, currency)}
+								{number(mark.quantity)} 股 @{formatPrice(mark.price)}
 								{!indexOf.has(mark.day) ? (
 									<small>
 										成交日的日线暂缺；日线补齐后，刷新可在图上查看标记

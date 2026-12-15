@@ -88,6 +88,44 @@ test("轮次归档后原请求可重取，新写入留在新轮次", async () =>
   expect((await request("/api/rounds/" + first.id + "/journal")).items).toEqual([note]);
 });
 
+test("今日盈亏只比较同轮北京时间当日完整估值，计入汇率并拒绝过期汇率", async () => {
+  const { store, context, request } = isolated();
+  let now = "2026-11-24T16:00:30Z";
+  let rate = "7";
+  let stale = false;
+  context.now = () => now;
+  const fx = async () => [{
+    currency: "USD" as const, cny_per_unit: rate, source: "test",
+    market_time: stale ? "2026-11-10T00:00:00Z" : now, retrieved_at: now,
+  }];
+  Object.assign(context.market, { fxRates: fx });
+  store.atomic((c) => {
+    const state = c.state();
+    state.cash.USD = "1000.00";
+    state.cash.CNY = "993000.00";
+    c.save(state);
+  });
+  const daily = async () => (await request("/api/portfolio")).daily_change;
+  expect(await daily()).toBeNull();
+  await capture(store, context, now, () => now);
+  const since = now;
+  now = "2026-11-25T01:00:00Z";
+  rate = "7.5";
+  expect(await daily()).toEqual({ since, amount_cny: "500.00", percent: "0.05" });
+  rate = "6.5";
+  expect(await daily()).toEqual({ since, amount_cny: "-500.00", percent: "-0.05" });
+  stale = true;
+  expect(await daily()).toBeNull();
+  now = "2026-11-25T16:00:00Z";
+  await capture(store, context, now, () => now);
+  stale = false;
+  expect(await daily()).toBeNull();
+  await capture(store, context, now, () => now);
+  expect(await daily()).toEqual({ since: now, amount_cny: "0.00", percent: "0.00" });
+  await request("/api/rounds/reset", { request_id: "daily-new-round", confirmation: "重新开始" });
+  expect(await daily()).toBeNull();
+});
+
 test("当日不完整观察可补齐一次，保留首次失败和同一条记录编号", async () => {
   const { store, now, context, request } = isolated();
   store.atomic((c) => {

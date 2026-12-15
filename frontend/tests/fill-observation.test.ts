@@ -155,3 +155,17 @@ describe("成交观察依据", () => {
 		}
 	});
 });
+
+it("普通成交不重复公共规则，延迟和撤单例外仍在卡片", () => {
+	const standard = "按有效市场样本整笔成交；不模拟盘口排队";
+	const card = (reason: string) =>
+		renderOrder({ status_reason: reason, fill_observation: observation }).split(
+			"<details",
+		)[0];
+	expect(card(standard)).not.toContain(standard);
+	const delayed = card(standard + "；撤单未生效；后台延迟处理");
+	expect(delayed).toContain("撤单未生效；后台延迟处理");
+	expect(delayed).not.toContain(standard);
+	expect(delayed).toContain("成交时间");
+	expect(delayed).toContain("北京时间");
+});

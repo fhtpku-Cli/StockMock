@@ -77,19 +77,21 @@ export function episodeSummary(episode: Episode): string {
 }
 
 /** 时间线主行：成交显示数量×价格，拆合股显示比例，股息显示每股金额，异常显示说明。 */
-export function eventMainText(event: EpisodeEvent): string {
+export function eventMainText(event: EpisodeEvent, tickSize?: string): string {
 	switch (event.kind) {
 		case "first_buy":
 		case "add":
 			return `买入 ${number(event.quantity ?? 0)} 股/份 × ${price(
 				event.price,
 				event.currency,
+				tickSize,
 			)}`;
 		case "reduce":
 		case "close":
 			return `卖出 ${number(event.quantity ?? 0)} 股/份 × ${price(
 				event.price,
 				event.currency,
+				tickSize,
 			)}`;
 		case "split":
 			return `比例 ${event.ratio ?? "—"}`;

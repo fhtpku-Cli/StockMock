@@ -1,10 +1,18 @@
-import { money, price, time } from "./api";
+import { useSecurityPrice } from "./InstrumentCatalog";
+import { money, sourceName, time } from "./api";
 import { CandidateInterval } from "./CandidateInterval";
 import { FillObservationDetails } from "./FillObservationDetails";
 import { fxDate, fxRate } from "./fxDisplay";
 import { PlanSummary } from "./PlanSummary";
 import type { Order } from "./schema";
-export function OrderDetails({ order: o }: { readonly order: Order }) {
+export function OrderDetails({
+	order: o,
+	showCommonRule = true,
+}: {
+	readonly order: Order;
+	readonly showCommonRule?: boolean;
+}) {
+	const priceFor = useSecurityPrice();
 	return (
 		<>
 			{o.plan_snapshot ? (
@@ -46,8 +54,8 @@ export function OrderDetails({ order: o }: { readonly order: Order }) {
 					<div>
 						<dt>委托行情来源</dt>
 						<dd>
-							{o.source || "历史记录未注明"} ·
-							以委托生效后的完整有效样本判断成交，不按图中高低价补成交。
+							{sourceName(o.source)} ·
+							以委托生效后的完整有效行情判断成交，不按图中高低价补成交。
 						</dd>
 					</div>
 				)}
@@ -56,7 +64,7 @@ export function OrderDetails({ order: o }: { readonly order: Order }) {
 						<dt>委托锁定换汇参考</dt>
 						<dd>
 							1 {o.currency} = {fxRate(o.fx_rate)} CNY ·{" "}
-							{o.fx_source || "未注明"} · {fxDate(o.fx_time)} ·
+							{sourceName(o.fx_source)} · {fxDate(o.fx_time)} ·
 							实际换汇以资金流水为准
 						</dd>
 					</div>
@@ -114,14 +122,19 @@ export function OrderDetails({ order: o }: { readonly order: Order }) {
 					<dd>
 						{o.target_price === null
 							? "未记录"
-							: price(o.target_price, o.currency)}{" "}
+							: priceFor(o.symbol, o.target_price, o.currency)}{" "}
 						/{" "}
-						{o.stop_price === null ? "未记录" : price(o.stop_price, o.currency)}
+						{o.stop_price === null
+							? "未记录"
+							: priceFor(o.symbol, o.stop_price, o.currency)}
 					</dd>
 				</div>
 			</dl>
 			{o.status === "filled" && (
-				<FillObservationDetails observation={o.fill_observation} />
+				<FillObservationDetails
+					observation={o.fill_observation}
+					showCommonRule={showCommonRule}
+				/>
 			)}
 		</>
 	);

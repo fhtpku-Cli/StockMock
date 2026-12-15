@@ -66,7 +66,7 @@ describe("涨跌显示", () => {
 			change: "1.5",
 			percent: "+1.50%",
 			direction: "up",
-			base: "相对供应商昨收（10月29日）",
+			base: "较前一交易日收盘（10月29日）",
 		});
 		expect(
 			renderToStaticMarkup(
@@ -388,7 +388,7 @@ describe("日线收盘状态文案", () => {
 				expect(html).not.toContain("盘中");
 				if (complete === false)
 					expect(html).toContain(
-						"最后一根为取得时的价格，是否已收盘未确认（日线缓存最长 1 小时，可能比页头价格旧）。",
+						"最后一根为取得时的价格，是否已收盘未确认（日线最多延迟 1 小时更新，可能比页头价格旧）。",
 					);
 				expect(html).toContain("最后一根为取得时的价格");
 			} finally {

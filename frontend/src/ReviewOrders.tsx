@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { fullTime, price } from "./api";
+import { fullTime } from "./api";
+import { useSecurityPrice } from "./InstrumentCatalog";
 import { OrderRecord } from "./OrderRecord";
 import { Pagination } from "./Pagination";
 import { PlanComparison } from "./PlanComparison";
@@ -40,6 +41,7 @@ export function sortReviewOrders(orders: readonly Order[]): Order[] {
 
 export function ReviewOrderSummary({ order }: { readonly order: Order }) {
 	const status = statuses[order.status];
+	const priceFor = useSecurityPrice();
 	return (
 		<div className="review-order-summary">
 			<div className="review-order-heading">
@@ -66,10 +68,10 @@ export function ReviewOrderSummary({ order }: { readonly order: Order }) {
 					<>
 						<div>
 							<dt>成交价格 · {order.currency}</dt>
-							<dd>
+							<dd title={order.fill_price ?? undefined}>
 								{order.fill_price === null
 									? "未记录"
-									: price(order.fill_price, order.currency)}
+									: priceFor(order.symbol, order.fill_price, order.currency)}
 							</dd>
 						</div>
 						<div>

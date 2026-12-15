@@ -93,6 +93,13 @@ export const sellabilitySchema = z
 				value.next_unlock_quantity <= value.locked_quantity,
 	);
 export const portfolioSchema = z.object({
+	daily_change: z
+		.object({
+			since: z.iso.datetime({ offset: true }),
+			amount_cny: decimal,
+			percent: decimal,
+		})
+		.nullish(),
 	active_orders: activeOrdersSchema.nullable().optional(),
 	composition: compositionSchema.optional(),
 	round_id: z.string(),
@@ -141,6 +148,7 @@ export const portfolioSchema = z.object({
 });
 export type Portfolio = z.infer<typeof portfolioSchema>;
 export const quoteSchema = z.object({
+	limit_reference: decimal.nullish(),
 	symbol: z.string(),
 	price: decimal,
 	currency: z.string(),
@@ -165,6 +173,7 @@ export const historySchema = z.array(
 		high: decimal,
 		low: decimal,
 		close: decimal,
+		tick_size: decimal.optional(),
 		volume: z.union([decimal, z.number()]),
 		retrieved_at: z.string().nullable().optional(),
 		complete: z.boolean().nullable().optional(),

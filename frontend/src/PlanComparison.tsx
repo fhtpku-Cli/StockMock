@@ -1,3 +1,4 @@
+import { useSecurityPrice } from "./InstrumentCatalog";
 import { type PlanSnapshot, planDirections } from "./planSchema";
 import type { Order } from "./schema";
 
@@ -16,6 +17,7 @@ export function PlanComparison({
 	readonly order: Order;
 	readonly current: PlanSnapshot | null;
 }) {
+	const priceFor = useSecurityPrice();
 	const snapshot = order.plan_snapshot;
 	if (!snapshot)
 		return (
@@ -27,6 +29,10 @@ export function PlanComparison({
 	const rows = (
 		<>
 			{fields.map(([field, label]) => {
+				const display = (value: string | null) =>
+					value && (field === "target_price" || field === "stop_price")
+						? priceFor(order.symbol, value, order.currency)
+						: value || "未记录";
 				const previous =
 					field === "direction"
 						? planDirections[snapshot.direction]
@@ -44,11 +50,11 @@ export function PlanComparison({
 						</strong>
 						<div>
 							<small>下单当时</small>
-							<p>{previous || "未记录"}</p>
+							<p>{display(previous)}</p>
 						</div>
 						<div>
 							<small>当前计划</small>
-							<p>{latest || "未记录"}</p>
+							<p>{display(latest)}</p>
 						</div>
 					</div>
 				);

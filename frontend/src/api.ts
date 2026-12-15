@@ -10,6 +10,23 @@ export class ApiError extends Error {
 		this.name = "ApiError";
 	}
 }
+
+const sourceNames = new Map([
+	["tencent-public", "腾讯行情"],
+	["sina-us-5m", "新浪美股五分钟行情"],
+	["sina-public-5m", "新浪五分钟行情"],
+	["sina-us-daily-raw", "新浪美股日线"],
+	["frankfurter-v2-daily", "Frankfurter 每日汇率"],
+	["currency-identity", "人民币本币"],
+]);
+export function sourceName(source: string | null | undefined) {
+	return source ? (sourceNames.get(source) ?? source) : "来源未记录";
+}
+export function orderReason(reason: string) {
+	return reason
+		.replace(/^按有效市场样本整笔成交；不模拟盘口排队(?:；|$)/, "")
+		.replaceAll("有效市场样本", "有效行情");
+}
 export const SESSION_EXPIRED = "stockmock:session-expired";
 const http = ky.create({
 	prefixUrl: "/api",
@@ -157,7 +174,12 @@ export const price = (
 	tickSize?: string,
 ): string => {
 	if (value === null) return "—";
-	const digits = (tickSize ?? value).split(".")[1]?.length ?? 0;
+	const digits =
+		currency === "USD" && !tickSize
+			? Math.abs(Number(value)) < 1 && Number(value) !== 0
+				? 4
+				: 2
+			: ((tickSize ?? value).split(".")[1]?.length ?? 0);
 	const precision = Math.min(Math.max(digits, 2), 8);
 	const key = `${currency}:${precision}`;
 	let formatter = currencies.get(key);

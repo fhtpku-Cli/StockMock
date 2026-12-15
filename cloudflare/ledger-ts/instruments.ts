@@ -1,3 +1,5 @@
+import Decimal from "decimal.js";
+import { stalePrice } from "./views/portfolio";
 import { readInput } from "./input";
 import { quoteChange } from "./market/change";
 import { parseObservation } from "./market/discovery";
@@ -167,7 +169,7 @@ export class InstrumentRegistry {
         return api(publicItem(item));
       }
       const item = await this.lookup(symbol, client);
-      if (operation === "quote") return api(await quoteView(client, item));
+      if (operation === "quote") return api(await quoteView(client, item, this.clock));
       if (operation === "history")
         return api(
           (await client.chartHistory(item)).map((b) => ({
@@ -176,6 +178,7 @@ export class InstrumentRegistry {
             high: b.high,
             low: b.low,
             close: b.close,
+            tick_size: item.tick_size !== null && item.market === "HK" ? tickSize(item, b.close) : undefined,
             volume: b.volume,
             retrieved_at: b.retrieved_at,
             complete: completeBar(item.market, b.day, b.retrieved_at),
@@ -228,7 +231,7 @@ function completeBar(market: Market, day: string, at: string): boolean | null {
     return null;
   }
 }
-async function quoteView(client: MarketClient, item: Instrument) {
+async function quoteView(client: MarketClient, item: Instrument, clock: () => number) {
   const { quote, previous_close: previous } = await client.quoteReference(item);
   const base = {
     symbol: item.symbol,
@@ -241,5 +244,23 @@ async function quoteView(client: MarketClient, item: Instrument) {
     status: "reference",
     message: item.tradable ? "估值快照；成交使用独立完整分钟线" : item.restriction,
   };
-  return { ...base, ...quoteChange(item.market, quote, previous) };
+  // 只给表单提供参考值，交易预览仍独立核验成交行情与当日价格范围。
+  let limit_reference: string | null = null;
+  if (item.tick_size !== null && item.tradable && item.market !== "HK" && base.tick_size &&
+      quote.symbol === item.symbol && quote.currency === item.currency) {
+    const price = new Decimal(quote.price);
+    const tick = new Decimal(base.tick_size);
+    const now = new Date(clock()).toISOString();
+    const inRange = item.market !== "CN" || !previous || !item.price_limit_ratio ||
+      price.minus(previous).abs().lte(new Decimal(previous).times(item.price_limit_ratio).plus(tick.div(2)));
+    try {
+      if (inRange && price.gt(0) && price.mod(tick).isZero() && !stalePrice(item, quote.market_time, now) &&
+          Date.parse(quote.retrieved_at) <= Date.parse(now) &&
+          Date.parse(quote.market_time) <= Date.parse(quote.retrieved_at))
+        limit_reference = price.toFixed(tick.decimalPlaces());
+    } catch {
+      // 日历未覆盖时仍可查看报价，但不代填。
+    }
+  }
+  return { ...base, limit_reference, ...quoteChange(item.market, quote, previous) };
 }

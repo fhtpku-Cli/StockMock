@@ -91,6 +91,10 @@ test.each([false, true])(
 			await button.click();
 			const dialog = page.getByRole("dialog", { name: "确认申请撤单" });
 			await expectBrowser(dialog.locator(".notice")).toHaveText(CANCEL_CONFIRM);
+			await page.keyboard.press("Escape");
+			await expectBrowser(dialog).toHaveCount(0);
+			await expectBrowser(button).toBeFocused();
+			await button.click();
 			expect(requests).toBe(0);
 			await dialog
 				.getByRole("button", { name: confirmed ? "确认申请撤单" : "保留委托" })
@@ -143,6 +147,8 @@ test.each(["进行中", "已成交"])(
 			await expectBrowser(
 				page.getByText("当前筛选下没有委托", { exact: true }),
 			).toBeVisible();
+			await expectBrowser(page.getByLabel("起始日期")).toBeHidden();
+			await page.getByText("筛选与导出").click();
 			await page.getByLabel("起始日期").fill("2026-11-01");
 			await page.getByLabel("结束日期").fill("2026-11-02");
 			await page.getByLabel("关联市场").selectOption("CN");

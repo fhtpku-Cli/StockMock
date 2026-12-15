@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { fullTime, money, price, time } from "./api";
-import { fillObservationNotice } from "./FillObservationDetails";
+import { fullTime, money, orderReason, time } from "./api";
+import { SecurityName, useSecurityPrice } from "./InstrumentCatalog";
 import { OrderDetails } from "./OrderDetails";
 import type { Order } from "./schema";
 import { Badge } from "./ui";
@@ -17,14 +17,18 @@ export function OrderRecord({
 	order: o,
 	actions,
 	expanded = false,
+	showCommonRule = true,
 	located = false,
 }: {
 	readonly order: Order;
 	readonly actions?: ReactNode;
 	readonly expanded?: boolean;
+	readonly showCommonRule?: boolean;
 	/** 从资产页定位到这一笔时短暂高亮，并可接收焦点。 */
 	readonly located?: boolean;
 }) {
+	const priceFor = useSecurityPrice();
+	const reason = orderReason(o.status_reason);
 	const waiting =
 		o.status === "accepted" || o.status === "cancel_pending" ? o.waiting : null;
 	return (
@@ -35,7 +39,9 @@ export function OrderRecord({
 		>
 			<div className="order-top">
 				<div>
-					<strong>{o.symbol}</strong>
+					<strong>
+						<SecurityName symbol={o.symbol} />
+					</strong>
 					<span className={`order-direction ${o.side}`}>
 						{o.side === "buy" ? "买入" : "卖出"} {o.quantity} 股 / 份
 					</span>
@@ -55,10 +61,18 @@ export function OrderRecord({
 			<div className="order-details">
 				<span>
 					{o.order_type === "limit" ? "限价" : "市价模拟"}{" "}
-					{price(o.limit_price ?? o.price_bound, o.currency)}
+					{priceFor(o.symbol, o.limit_price ?? o.price_bound, o.currency)}
 				</span>
-				<span>提交 {time(o.created_at)}</span>
-				{o.fill_price && <span>成交 {price(o.fill_price, o.currency)}</span>}
+				<span>提交 {time(o.created_at)}（北京时间）</span>
+				{o.status === "filled" && (
+					<span>
+						成交时间{" "}
+						{o.filled_at ? time(o.filled_at) + "（北京时间）" : "未记录"}
+					</span>
+				)}
+				{o.fill_price && (
+					<span>成交 {priceFor(o.symbol, o.fill_price, o.currency)}</span>
+				)}
 				<span>
 					费用{" "}
 					{o.fee !== null
@@ -68,8 +82,8 @@ export function OrderRecord({
 							: "尚未成交"}
 				</span>
 			</div>
-			{(waiting?.message || o.status_reason) && (
-				<p className="footnote">{waiting?.message ?? o.status_reason}</p>
+			{(waiting?.message || reason) && (
+				<p className="footnote">{waiting?.message ?? reason}</p>
 			)}
 			{waiting?.checked_through && (
 				<p className="footnote">
@@ -77,16 +91,12 @@ export function OrderRecord({
 					（北京时间），不代表市场全部成交。
 				</p>
 			)}
-			{o.status === "filled" && (
-				<p className="footnote">
-					{o.fill_observation
-						? fillObservationNotice
-						: "历史记录未保存完整行情依据。"}
-				</p>
+			{o.status === "filled" && !o.fill_observation && (
+				<p className="footnote">历史记录未保存完整行情依据。</p>
 			)}
 			<details open={expanded || undefined}>
 				<summary>时间与交易计划</summary>
-				<OrderDetails order={o} />
+				<OrderDetails order={o} showCommonRule={showCommonRule} />
 			</details>
 			{actions && <div className="order-actions">{actions}</div>}
 		</article>

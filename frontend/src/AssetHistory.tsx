@@ -93,7 +93,7 @@ export function AssetHistory({ roundId }: { readonly roundId?: string }) {
 				</form>
 			)}
 			<p className="footnote">
-				按北京时间记录采集时的资产。缺日或估值不完整时，曲线断开。
+				轨迹比较所选日期的首末记录，本轮收益从初始本金算到当前估值，两者的计价时点和汇率可能不同。缺日或估值不完整时断线。
 			</p>
 			<details className="reading-note">
 				<summary>资产轨迹口径说明</summary>
@@ -121,7 +121,9 @@ export function AssetHistory({ roundId }: { readonly roundId?: string }) {
 							value={query.data.change_cny}
 							text={money(query.data.change_cny)}
 						/>
-						<p>{query.data.reason}</p>
+						{query.data.reason !== "已记录首末资产变化" && (
+							<p>{query.data.reason}</p>
+						)}
 						<small>
 							实际记录 {query.data.recorded_days} 天 · 完整估值{" "}
 							{query.data.complete_days} 天 · 未记录 {query.data.missing_days}{" "}

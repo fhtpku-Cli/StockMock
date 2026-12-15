@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { api, errorMessage } from "./api";
 import { CsvDownload } from "./CsvDownload";
+import { fillObservationNotice } from "./FillObservationDetails";
 import { OrderRecord } from "./OrderRecord";
 import { clearPendingOrder, planCreatedWithOrder } from "./pendingOrder";
 import {
@@ -119,18 +120,28 @@ export function Orders({
 					{LOCATE_MISSING}
 				</p>
 			)}
-			<div className="notice">
-				委托以有效市场行情判断成交，回执可能延迟。撤单确认前，原占用资金或持仓继续保留。
-			</div>
-			<Panel
-				title="委托记录"
-				action={
+
+			<Panel title="委托记录">
+				<details className="reading-note">
+					<summary>
+						筛选与导出
+						{(recordFilter.from ||
+							recordFilter.to ||
+							recordFilter.market !== "all") &&
+							"（已筛选）"}
+					</summary>
+					<RecordFilters value={recordFilter} onChange={setRecordFilter} />
 					<CsvDownload path="export.csv" name="ledger.csv">
 						导出流水
 					</CsvDownload>
-				}
-			>
-				<RecordFilters value={recordFilter} onChange={setRecordFilter} />
+				</details>
+				<details className="reading-note">
+					<summary>成交与撤单规则</summary>
+					<p className="footnote">
+						按有效行情整笔成交，不模拟盘口排队。{fillObservationNotice}
+						回执可能延迟，撤单确认前仍占用资金或持仓。
+					</p>
+				</details>
 				<fieldset className="segmented" aria-label="筛选委托">
 					{[
 						{ id: "all", label: "全部" },
@@ -186,6 +197,7 @@ export function Orders({
 								key={o.id}
 								order={o}
 								located={o.id === located}
+								showCommonRule={false}
 								actions={
 									<>
 										<button

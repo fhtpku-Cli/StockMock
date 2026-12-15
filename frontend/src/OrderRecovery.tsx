@@ -1,6 +1,7 @@
+import { useSecurityPrice } from "./InstrumentCatalog";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { api, errorMessage, fullTime, price } from "./api";
+import { api, errorMessage, fullTime } from "./api";
 import { OrderRecord } from "./OrderRecord";
 import {
 	clearPendingOrder,
@@ -26,6 +27,7 @@ type Recovery =
 	| { readonly kind: "error" };
 
 export function OrderRecovery({ onClose }: { readonly onClose: () => void }) {
+	const priceFor = useSecurityPrice();
 	const client = useQueryClient();
 	const [pending, setPending] = useState<Submission | null>(null);
 	const [currency, setCurrency] = useState<string | undefined>();
@@ -147,7 +149,7 @@ export function OrderRecovery({ onClose }: { readonly onClose: () => void }) {
 						? "市价委托"
 						: `限价 ${
 								displayCurrency
-									? price(displayPrice, displayCurrency)
+									? priceFor(pending.symbol, displayPrice, displayCurrency)
 									: `${pending.limit_price ?? "—"}（币种待核对）`
 							}`}
 					。原有效期至 {fullTime(pending.expected_expires_at)}（北京时间）。

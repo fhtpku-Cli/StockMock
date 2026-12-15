@@ -9,7 +9,6 @@ import {
 	eventMainText,
 	eventTimeText,
 	episodesKey,
-	holdingText,
 	OUTSIDE_EVENTS_LABEL,
 	peakText,
 	reconcileText,
@@ -31,10 +30,12 @@ export function episodesQuery(symbol: string) {
 }
 
 function EventRow({
+	tickSize,
 	event,
 	onLocateOrder,
 }: {
 	readonly event: EpisodeEvent;
+	readonly tickSize?: string | undefined;
 	readonly onLocateOrder: (orderId: string) => void;
 }) {
 	const orderId = event.order_id;
@@ -44,7 +45,7 @@ function EventRow({
 			<span className="episode-event-kind">{eventKindLabels[event.kind]}</span>
 			<div className="episode-event-body">
 				<small className="episode-event-time">{eventTimeText(event)}</small>
-				<p className="episode-event-main">{eventMainText(event)}</p>
+				<p className="episode-event-main">{eventMainText(event, tickSize)}</p>
 				{details.length > 0 && (
 					<p className="episode-event-details">{details.join(" · ")}</p>
 				)}
@@ -67,16 +68,18 @@ function EventRow({
 }
 
 function EpisodeRow({
+	tickSize,
 	episode,
 	defaultOpen,
 	onLocateOrder,
 }: {
 	readonly episode: Episode;
 	readonly defaultOpen: boolean;
+	readonly tickSize?: string | undefined;
 	readonly onLocateOrder: (orderId: string) => void;
 }) {
 	const [open, setOpen] = useState(defaultOpen);
-	const closed = episode.status === "closed";
+
 	return (
 		<li className="episode" data-episode-index={episode.index}>
 			<button
@@ -92,10 +95,6 @@ function EpisodeRow({
 				<div className="episode-detail">
 					<dl className="episode-facts">
 						<div>
-							<dt>状态</dt>
-							<dd>{closed ? "已清仓" : "进行中"}</dd>
-						</div>
-						<div>
 							<dt>首买时间</dt>
 							<dd>{fullTime(episode.opened_at)}（北京时间）</dd>
 						</div>
@@ -106,26 +105,15 @@ function EpisodeRow({
 							</div>
 						)}
 						<div>
-							<dt>持有天数</dt>
-							<dd>{holdingText(episode)}</dd>
-						</div>
-						<div>
-							<dt>买卖次数</dt>
-							<dd>
-								买 {episode.buy_count} 次 · 卖 {episode.sell_count} 次
-							</dd>
-						</div>
-						<div>
 							<dt>段内最大持仓</dt>
 							<dd>{peakText(episode)}</dd>
 						</div>
 					</dl>
-					{episode.boundary_note !== null && (
-						<p className="notice">{episode.boundary_note}</p>
-					)}
+
 					<ol className="episode-events">
 						{episode.events.map((event, index) => (
 							<EventRow
+								tickSize={tickSize}
 								key={`${event.kind}-${event.at}-${index}`}
 								event={event}
 								onLocateOrder={onLocateOrder}
@@ -140,10 +128,12 @@ function EpisodeRow({
 
 /** 证券详情页「建仓到清仓」：只读当前轮次，失败不影响详情页其他部分。 */
 export function Episodes({
+	tickSize,
 	symbol,
 	onLocateOrder,
 }: {
 	readonly symbol: string;
+	readonly tickSize?: string | undefined;
 	readonly onLocateOrder: (orderId: string) => void;
 }) {
 	const query = useQuery(episodesQuery(symbol));
@@ -157,9 +147,8 @@ export function Episodes({
 			/>
 		);
 	}
-	// 本轮无成交与调整时不占位。
 	if (data.episodes.length === 0 && data.outside_events.length === 0)
-		return null;
+		return <p className="footnote">本轮暂无成交或调整记录。</p>;
 	const mismatch = reconcileText(data);
 	return (
 		<section className="episodes" aria-label="建仓到清仓">
@@ -180,6 +169,7 @@ export function Episodes({
 			<ul className="episode-list">
 				{data.episodes.map((episode, index) => (
 					<EpisodeRow
+						tickSize={tickSize}
 						key={episode.index}
 						episode={episode}
 						defaultOpen={index === 0}
@@ -194,6 +184,7 @@ export function Episodes({
 					<ul className="episode-events">
 						{data.outside_events.map((event, index) => (
 							<EventRow
+								tickSize={tickSize}
 								key={`${event.kind}-${event.at}-${index}`}
 								event={event}
 								onLocateOrder={onLocateOrder}

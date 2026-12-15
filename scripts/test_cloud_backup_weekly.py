@@ -35,6 +35,7 @@ def test_loose_key_permissions_fail_and_log(tmp_path, monkeypatch):
 def test_download_error_logs_type_only(tmp_path, monkeypatch):
     def broken(site, directory):
         raise OSError("https://example.invalid secret-value")
+
     monkeypatch.setattr(cloud_backup, "collect", broken)
     target = tmp_path / "out"
     with pytest.raises(SystemExit):
