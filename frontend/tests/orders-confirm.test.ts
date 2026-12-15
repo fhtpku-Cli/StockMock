@@ -4,6 +4,19 @@ import { chromium, expect as expectBrowser } from "@playwright/test";
 import { CANCEL_CONFIRM } from "../src/Orders";
 import { orderSchema } from "../src/schema";
 
+function launchTestBrowser() {
+	const executablePath =
+		process.env.CHROME_PATH ??
+		[
+			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+			"/usr/bin/google-chrome",
+		].find((path) => existsSync(path));
+	return chromium.launch({
+		...(executablePath ? { executablePath } : {}),
+		headless: true,
+	});
+}
+
 let fixture = "";
 beforeAll(async () => {
 	const result = await Bun.build({
@@ -54,15 +67,7 @@ const accepted = orderSchema.parse({
 test.each([false, true])(
 	"撤单确认框选择 %p 时请求次数正确且文案等于 CANCEL_CONFIRM",
 	async (confirmed) => {
-		const systemChrome = [
-			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-			"/usr/bin/google-chrome",
-		].find((path) => existsSync(path));
-		const executablePath = process.env.CHROME_PATH ?? systemChrome;
-		const browser = await chromium.launch({
-			...(executablePath ? { executablePath } : {}),
-			headless: true,
-		});
+		const browser = await launchTestBrowser();
 		const page = await browser.newPage();
 		let requests = 0;
 		let current = accepted;
@@ -119,16 +124,7 @@ test.each([false, true])(
 test.each(["进行中", "已成交"])(
 	" %s 空结果一键清除日期、市场和状态筛选",
 	async (status) => {
-		const executablePath =
-			process.env.CHROME_PATH ??
-			[
-				"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-				"/usr/bin/google-chrome",
-			].find((path) => existsSync(path));
-		const browser = await chromium.launch({
-			...(executablePath ? { executablePath } : {}),
-			headless: true,
-		});
+		const browser = await launchTestBrowser();
 		const page = await browser.newPage();
 		try {
 			await page.route("**/*", async (route) => {
@@ -175,10 +171,7 @@ test.each(["进行中", "已成交"])(
 );
 
 test("未成交结束只收录已撤单、已过期和已终止，全部保留六种状态", async () => {
-	const executablePath = process.env.CHROME_PATH;
-	const browser = await chromium.launch(
-		executablePath ? { executablePath } : {},
-	);
+	const browser = await launchTestBrowser();
 	const page = await browser.newPage();
 	try {
 		const statuses = [
