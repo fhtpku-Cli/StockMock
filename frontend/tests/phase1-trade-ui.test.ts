@@ -77,7 +77,7 @@ let js = "",
 beforeAll(async () => {
 	const build = await Bun.build({
 		entrypoints: [
-			new URL("./phase1-trade-fixture.tsx", import.meta.url).pathname,
+			Bun.fileURLToPath(new URL("./phase1-trade-fixture.tsx", import.meta.url)),
 		],
 		target: "browser",
 		format: "iife",

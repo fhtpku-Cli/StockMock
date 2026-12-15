@@ -8,7 +8,9 @@ let fixture = "";
 beforeAll(async () => {
 	const result = await Bun.build({
 		entrypoints: [
-			new URL("./orders-confirm-fixture.tsx", import.meta.url).pathname,
+			Bun.fileURLToPath(
+				new URL("./orders-confirm-fixture.tsx", import.meta.url),
+			),
 		],
 		target: "browser",
 		format: "iife",

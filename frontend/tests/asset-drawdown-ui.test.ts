@@ -12,7 +12,9 @@ let js = "",
 beforeAll(async () => {
 	const build = await Bun.build({
 		entrypoints: [
-			new URL("./asset-drawdown-fixture.tsx", import.meta.url).pathname,
+			Bun.fileURLToPath(
+				new URL("./asset-drawdown-fixture.tsx", import.meta.url),
+			),
 		],
 		target: "browser",
 		format: "iife",

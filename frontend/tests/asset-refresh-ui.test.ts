@@ -4,7 +4,9 @@ import { chromium, expect as expectPage } from "@playwright/test";
 
 test("资产缓存、首次失败、会话恢复和双后台停滞均通过实际页面验证", async () => {
 	const build = await Bun.build({
-		entrypoints: [new URL("../src/main.tsx", import.meta.url).pathname],
+		entrypoints: [
+			Bun.fileURLToPath(new URL("../src/main.tsx", import.meta.url)),
+		],
 		target: "browser",
 		format: "iife",
 		define: {
