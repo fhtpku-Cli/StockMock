@@ -1,6 +1,7 @@
 import { ArrowRight } from "@phosphor-icons/react";
 import { useState } from "react";
 import {
+	currencyName,
 	marketName,
 	type Position,
 	type PositionSort,
@@ -26,6 +27,7 @@ export function Positions({
 	readonly onExplore: () => void;
 	readonly symbolError?: SymbolError;
 }) {
+	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 	const [market, setMarket] = useState("");
 	const [currency, setCurrency] = useState("");
 	const [sort, setSort] = useState<PositionSort>("market_value_cny");
@@ -48,7 +50,6 @@ export function Positions({
 			className="positions-panel"
 			action={
 				<div className="position-actions">
-					<small>{positions.length} 只</small>
 					<button type="button" className="text-button" onClick={onExplore}>
 						发现标的 <ArrowRight />
 					</button>
@@ -74,7 +75,9 @@ export function Positions({
 				<>
 					<details className="position-filters">
 						<summary>
-							筛选与排序 · {rows.length} / {positions.length} 只
+							筛选与排序 ·{" "}
+							{rows.length === positions.length ? "" : `${rows.length} / `}
+							{positions.length} 只
 						</summary>
 						<div className="analysis-filters">
 							<label>
@@ -103,7 +106,9 @@ export function Positions({
 									{[...new Set(positions.map((row) => row.currency))]
 										.sort()
 										.map((value) => (
-											<option key={value}>{value}</option>
+											<option key={value} value={value}>
+												{currencyName(value)}
+											</option>
 										))}
 								</select>
 							</label>
@@ -140,7 +145,7 @@ export function Positions({
 									<tr>
 										<th>标的 / 行情时间</th>
 										{showChangeColumn && (
-											<th className="change-column">今日涨跌（每股）</th>
+											<th className="change-column">涨跌（每股或每份）</th>
 										)}
 										<th>持仓 / 可卖</th>
 										<th>原币市值 / 成本</th>
@@ -158,7 +163,11 @@ export function Positions({
 													: "0.01"
 												: (catalog.get(row.symbol)?.tick_size ?? undefined);
 										return (
-											<tr key={row.symbol} data-position={row.symbol}>
+											<tr
+												key={row.symbol}
+												data-position={row.symbol}
+												data-expanded={expanded.has(row.symbol)}
+											>
 												<td className="position-name">
 													<button
 														type="button"
@@ -170,6 +179,9 @@ export function Positions({
 															{row.symbol} · {marketName(row.market)}
 														</small>
 													</button>
+													<strong className="position-price">
+														{price(row.market_price, row.currency, tick)}
+													</strong>
 													<small>{time(row.price_time)}</small>
 													{symbolError?.symbol === row.symbol && (
 														<ErrorNotice
@@ -204,7 +216,9 @@ export function Positions({
 													<span className="position-label">持仓数量</span>
 													{number(row.quantity)}
 													<small>可卖 {number(row.sellable)}</small>
-													<small>卖单占用 {number(row.reserved)}</small>
+													{row.reserved > 0 && (
+														<small>卖单占用 {number(row.reserved)}</small>
+													)}
 													<SellabilityDetails
 														value={row.sellability}
 														reserved={row.reserved}
@@ -253,6 +267,27 @@ export function Positions({
 														<small>原币估值缺失，请查看上方说明</small>
 													)}
 												</td>
+												<td className="position-more">
+													<button
+														type="button"
+														className="text-button"
+														aria-expanded={expanded.has(row.symbol)}
+														onClick={() =>
+															setExpanded((previous) => {
+																const next = new Set(previous);
+																if (next.has(row.symbol))
+																	next.delete(row.symbol);
+																else next.add(row.symbol);
+																return next;
+															})
+														}
+													>
+														{expanded.has(row.symbol)
+															? "收起持仓明细"
+															: "数量、成本与可卖明细"}
+														{row.reserved > 0 && " · 有卖单占用"}
+													</button>
+												</td>
 											</tr>
 										);
 									})}
@@ -267,7 +302,8 @@ export function Positions({
 						</p>
 						{rows.map((row) => (
 							<p className="footnote" key={row.symbol}>
-								{row.name} · 单位成本原值 {row.average_cost} {row.currency}
+								{row.name} · 单位成本原值 {row.average_cost}{" "}
+								{currencyName(row.currency)}
 							</p>
 						))}
 					</details>

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MarketSessionFacts } from "../src/MarketSession";
+import { MarketSessionFacts, SessionTimes } from "../src/MarketSession";
 import { marketSessionSchema } from "../src/marketSessionSchema";
 
 const current = {
@@ -100,10 +100,14 @@ describe("实际组件文案", () => {
 				value: marketSessionSchema.parse(base),
 			}),
 		);
-		expect(html).toContain("2026-10-29 10:00:00");
-		expect(html).toContain("本段结束 2026-10-29 11:30:00");
-		expect(html).toContain(
-			"下一支持时段 2026-10-29 13:00:00 至 2026-10-29 14:57:00",
+		expect(html).toContain("本段至 11:30");
+		const times = renderToStaticMarkup(
+			createElement(SessionTimes, { value: marketSessionSchema.parse(base) }),
+		);
+		expect(times).toContain("2026-10-29 10:00:00");
+		expect(times).toContain("本段结束 2026-10-29 11:30:00");
+		expect(times).toContain(
+			"下一交易时段 2026-10-29 13:00:00 至 2026-10-29 14:57:00",
 		);
 	});
 	test.each([
@@ -127,7 +131,7 @@ describe("实际组件文案", () => {
 		expect(html).not.toContain("本段结束");
 		expect(html).not.toContain("支持时段内");
 		if (phase === "unknown") expect(html).toContain("市场时段暂不可用");
-		else expect(html).toContain("下一支持时段暂不可用");
+		else expect(html).toContain("下一交易时段暂不可用");
 		if (phase === "unsupported_closing")
 			expect(html).toContain("参考日实际收盘");
 	});

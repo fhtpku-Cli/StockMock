@@ -3,7 +3,6 @@ import {
 	ChartBar,
 	ChartPieSlice,
 	GearSix,
-	LockKey,
 	Notebook,
 	Star,
 } from "@phosphor-icons/react";
@@ -73,10 +72,6 @@ export function Sidebar({
 				))}
 			</nav>
 			<div className="sidebar-bottom">
-				<div className="private-note">
-					<LockKey size={16} />
-					<span>仅属于你的练习</span>
-				</div>
 				<button
 					type="button"
 					className="account-button"
@@ -84,7 +79,7 @@ export function Sidebar({
 				>
 					<span className="avatar">我</span>
 					<span>
-						个人账户<small>模拟投资 · 人民币本位</small>
+						个人账户<small>人民币本位</small>
 					</span>
 					<GearSix size={20} />
 				</button>

@@ -1,3 +1,4 @@
+import { currencyName } from "./analysis";
 import { sourceName } from "./api";
 import type { FillObservation } from "./schema";
 
@@ -30,20 +31,20 @@ export function FillObservationDetails({
 					<dd>{sourceName(observation.source)}</dd>
 				</div>
 				<div>
-					<dt>行情区间（北京时间）</dt>
+					<dt>行情区间{showCommonRule && "（北京时间）"}</dt>
 					<dd>
 						{observationTime.format(new Date(observation.interval_start))} 至{" "}
 						{observationTime.format(new Date(observation.market_time))}
 					</dd>
 				</div>
 				<div>
-					<dt>取得时间（北京时间）</dt>
+					<dt>取得时间{showCommonRule && "（北京时间）"}</dt>
 					<dd>{observationTime.format(new Date(observation.retrieved_at))}</dd>
 				</div>
 				<div>
 					<dt>采用价格（原值）</dt>
 					<dd>
-						{observation.price} {observation.currency}
+						{observation.price} {currencyName(observation.currency)}
 					</dd>
 				</div>
 			</dl>

@@ -302,7 +302,7 @@ test.each([
 			const box = page.getByRole("checkbox", { name: /同时保存/ }),
 				reason = page.getByLabel("这次交易的理由"),
 				run = page.getByRole("button", { name: "预览费用与资金占用" });
-			const limit = page.getByLabel("限价（USD）");
+			const limit = page.getByLabel("限价（美元）");
 			await check(limit).toHaveValue("100.00");
 			expect(previews).toHaveLength(0);
 			await limit.fill("");
@@ -325,16 +325,14 @@ test.each([
 				ready.resolve();
 				await page.getByText("记录目标价与止损参考价").click();
 				await page.getByLabel("目标价").fill("120");
-				await page.getByLabel("限价（USD）").fill("100");
+				await page.getByLabel("限价（美元）").fill("100");
 				await check(run).toBeEnabled();
 				await check(box).toHaveCount(0);
 				await check(page.getByText(existingHint)).toHaveCount(0);
 				expect(reads).toBe(0);
 				await run.click();
 				const view = page.getByRole("region", { name: "委托预览" });
-				await check(view).toContainText(
-					"占用持仓1 股 / 份（撤单确认前不可再卖）",
-				);
+				await check(view).toContainText("占用持仓1 股（撤单确认前不可再卖）");
 				await check(view).not.toContainText("占用人民币");
 				await visibleWithoutScroll(page, "确认提交委托");
 				return;
@@ -377,6 +375,7 @@ test.each([
 				await check(page.getByText(existingHint)).toHaveCount(0);
 				return;
 			}
+			await page.getByText("同步保存为计划（选填）").click();
 			if (mode === "恢复") {
 				await check(box).toBeVisible();
 				await page.getByRole("button", { name: "关闭", exact: true }).click();
@@ -414,9 +413,10 @@ test.each([
 			await page.getByLabel("带入已有计划").selectOption("p");
 			await check(box).toHaveCount(0);
 			await page.getByLabel("带入已有计划").selectOption("");
+			await page.getByText("同步保存为计划（选填）").click();
 			await check(box).not.toBeChecked();
 			await box.check();
-			await page.getByLabel("限价（USD）").fill("100");
+			await page.getByLabel("限价（美元）").fill("100");
 			if (mode === "重新获取") {
 				await check(page.getByText(draftHint)).toBeVisible();
 				hold = Promise.withResolvers<void>();
@@ -494,7 +494,8 @@ test.each([
 			await visibleWithoutScroll(page, "确认提交委托");
 			await date.fill("");
 			await check(view).toHaveCount(0);
-			await check(actions).not.toHaveClass(/trade-actions/);
+			await check(actions).toHaveClass("trade-actions");
+			await visibleWithoutScroll(page, "预览费用与资金占用");
 			await run.click();
 			await check(view).not.toContainText("计划复盘日期");
 			// 成功后对计划的刷新先挂起：重新打开时缓存仍是“无进行中计划”。

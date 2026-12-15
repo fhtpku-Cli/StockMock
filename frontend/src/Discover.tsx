@@ -13,7 +13,7 @@ import { useWatchlist } from "./useWatchlist";
 
 const PAGE_SIZE = 24;
 const coverageGroups = [
-	{ market: "CN", kind: "stock", label: "A 股" },
+	{ market: "CN", kind: "stock", label: "A股" },
 	{ market: "CN", kind: "ETF", label: "境内 ETF" },
 	{ market: "US", kind: "stock", label: "美股" },
 	{ market: "US", kind: "ETF", label: "美股 ETF" },
@@ -42,6 +42,7 @@ export function InstrumentList({
 }: {
 	readonly items: readonly Instrument[];
 	readonly onSelect: (i: Instrument) => void;
+	readonly showQuotes?: boolean;
 	readonly empty: string;
 	readonly onBuy: (i: Instrument) => void;
 	readonly onToggle: (i: Instrument) => void;
@@ -84,11 +85,11 @@ export function InstrumentList({
 				onSelect={onSelect}
 				{...actions}
 			/>
-			<div className="list-pagination">
-				<span className="footnote">
-					已显示 {Math.min(visible, items.length)} / {items.length} 只
-				</span>
-				{visible < items.length && (
+			{visible < items.length && (
+				<div className="list-pagination">
+					<span className="footnote">
+						已显示 {Math.min(visible, items.length)} / {items.length} 只
+					</span>
 					<button
 						className="button small"
 						type="button"
@@ -96,8 +97,8 @@ export function InstrumentList({
 					>
 						再显示 {Math.min(PAGE_SIZE, items.length - visible)} 只
 					</button>
-				)}
-			</div>
+				</div>
+			)}
 		</>
 	);
 }
@@ -114,7 +115,9 @@ export function Discover({
 	const [kind, setKind] = useState("all");
 	const [market, setMarket] = useState("all");
 	const { watch, toggle, contains, pending } = useWatchlist();
+	const [browse, setBrowse] = useState(false);
 	const trimmed = search.trim();
+	const expanded = browse || !!trimmed;
 	useEffect(() => {
 		const timer = window.setTimeout(() => setQuery(trimmed), 350);
 		return () => window.clearTimeout(timer);
@@ -184,6 +187,7 @@ export function Discover({
 				) : (
 					watch.data && (
 						<InstrumentList
+							showQuotes
 							items={watch.data}
 							empty="自选还是空的"
 							{...listActions}
@@ -194,31 +198,18 @@ export function Discover({
 			<Panel
 				title="证券搜索"
 				action={
-					<Badge tone="good">
-						{instruments.data ? enabled.length : "—"} 只已启用
-					</Badge>
+					!trimmed && (
+						<button
+							type="button"
+							className="text-button"
+							aria-expanded={browse}
+							onClick={() => setBrowse(!browse)}
+						>
+							{browse ? "收起目录" : "浏览全部"}
+						</button>
+					)
 				}
 			>
-				<p className="footnote discovery-intro">
-					输入代码或名称可搜索目录内外的证券。首次买入 A
-					股或美股时自动核验，港股仅供观察。
-				</p>
-				<section className="coverage-summary" aria-label="已启用数量汇总">
-					{coverageGroups.map((group) => (
-						<div key={`${group.market}-${group.kind}`}>
-							<span>{group.label}</span>
-							<strong>
-								{instruments.data
-									? enabled.filter(
-											(item) =>
-												item.market === group.market &&
-												item.kind === group.kind,
-										).length
-									: "—"}
-							</strong>
-						</div>
-					))}
-				</section>
 				<div className="discovery-filters">
 					<label className="search-box">
 						<MagnifyingGlass size={20} />
@@ -230,54 +221,81 @@ export function Discover({
 							onChange={(event) => setSearch(event.target.value)}
 						/>
 					</label>
-					<select
-						aria-label="筛选市场"
-						value={market}
-						onChange={(event) => setMarket(event.target.value)}
-					>
-						<option value="all">全部市场</option>
-						<option value="CN">A 股及境内 ETF</option>
-						<option value="US">美股及 ETF</option>
-						<option value="HK">港股（仅观察）</option>
-					</select>
-					<select
-						aria-label="筛选证券类型"
-						value={kind}
-						onChange={(event) => setKind(event.target.value)}
-					>
-						<option value="all">全部类型</option>
-						<option value="stock">股票</option>
-						<option value="ETF">ETF</option>
-					</select>
 				</div>
-				{instruments.isError && (
-					<ErrorNotice
-						message={errorMessage(instruments.error)}
-						retry={() => void instruments.refetch()}
-					/>
-				)}
-				<div aria-live="polite">
-					{(instruments.isPending || waiting) && <Loading />}
-					{trimmed && trimmed === query && onlineSearch.isError && (
-						<ErrorNotice
-							message={`在线搜索暂不可用：${errorMessage(onlineSearch.error)} 仍可查看已加载的证券。`}
-							retry={() => void onlineSearch.refetch()}
-						/>
-					)}
-					{trimmed && trimmed === query && onlineSearch.isSuccess && (
-						<p className="footnote">
-							在线结果可能不完整，可输入准确代码缩小范围。
+				{expanded && (
+					<>
+						<p className="footnote discovery-intro">
+							输入代码或名称可搜索目录内外的证券。首次买入
+							A股或美股时自动核验，港股仅供观察。
 						</p>
-					)}
-					{(filtered.length > 0 || (!waiting && !instruments.isPending)) && (
-						<InstrumentList
-							key={JSON.stringify([market, kind, trimmed])}
-							items={filtered}
-							empty="没有匹配的证券"
-							{...listActions}
-						/>
-					)}
-				</div>
+						<section className="coverage-summary" aria-label="已启用数量汇总">
+							{coverageGroups.map((group) => (
+								<div key={`${group.market}-${group.kind}`}>
+									<span>{group.label}</span>
+									<strong>
+										{instruments.data
+											? enabled.filter(
+													(item) =>
+														item.market === group.market &&
+														item.kind === group.kind,
+												).length
+											: "—"}
+									</strong>
+								</div>
+							))}
+						</section>
+						<div className="discovery-filters">
+							<select
+								aria-label="筛选市场"
+								value={market}
+								onChange={(event) => setMarket(event.target.value)}
+							>
+								<option value="all">全部市场</option>
+								<option value="CN">A股及境内 ETF</option>
+								<option value="US">美股及 ETF</option>
+								<option value="HK">港股（仅观察）</option>
+							</select>
+							<select
+								aria-label="筛选证券类型"
+								value={kind}
+								onChange={(event) => setKind(event.target.value)}
+							>
+								<option value="all">全部类型</option>
+								<option value="stock">股票</option>
+								<option value="ETF">ETF</option>
+							</select>
+						</div>
+						{instruments.isError && (
+							<ErrorNotice
+								message={errorMessage(instruments.error)}
+								retry={() => void instruments.refetch()}
+							/>
+						)}
+						<div aria-live="polite">
+							{(instruments.isPending || waiting) && <Loading />}
+							{trimmed && trimmed === query && onlineSearch.isError && (
+								<ErrorNotice
+									message={`在线搜索暂不可用：${errorMessage(onlineSearch.error)} 仍可查看已加载的证券。`}
+									retry={() => void onlineSearch.refetch()}
+								/>
+							)}
+							{trimmed && trimmed === query && onlineSearch.isSuccess && (
+								<p className="footnote">
+									在线结果可能不完整，可输入准确代码缩小范围。
+								</p>
+							)}
+							{(filtered.length > 0 ||
+								(!waiting && !instruments.isPending)) && (
+								<InstrumentList
+									key={JSON.stringify([market, kind, trimmed])}
+									items={filtered}
+									empty="没有匹配的证券"
+									{...listActions}
+								/>
+							)}
+						</div>
+					</>
+				)}
 			</Panel>
 		</div>
 	);

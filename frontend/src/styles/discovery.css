@@ -44,9 +44,7 @@
 	.discovery .security-main {
 		grid-column: 1 / -1;
 	}
-	.discovery .security-row > .badge {
-		justify-self: start;
-	}
+
 	.discovery .security-row > .icon-button {
 		justify-self: end;
 	}
@@ -72,7 +70,7 @@
 	color: var(--muted);
 	font-size: 12px;
 }
-.coverage-summary strong {
+.discovery .coverage-summary strong {
 	font-size: 24px;
 	font-variant-numeric: tabular-nums;
 }
@@ -87,5 +85,37 @@
 @media (max-width: 540px) {
 	.coverage-summary {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+.watch-quote {
+	display: grid;
+	min-width: 0;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+	gap: 4px;
+}
+@media (max-width: 540px) {
+	.discovery .security-row > .button {
+		grid-column: 2;
+	}
+
+	.discovery .watch-quote {
+		text-align: left;
+		grid-column: 1;
+	}
+}
+
+@media (min-width: 1050px) {
+	.discovery .watch-quote {
+		flex: 1;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+		align-items: center;
+		margin-inline-end: var(--s5);
+	}
+	.discovery small.watch-quote {
+		display: block;
+		text-align: center;
 	}
 }

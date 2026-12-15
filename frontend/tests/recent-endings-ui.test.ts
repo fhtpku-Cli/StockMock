@@ -338,9 +338,7 @@ test("四种结束状态的文案、多币种分行与卖单持仓释放", async
 		await check(filled).toContainText("成交价 US$100.50");
 		await check(filled).toContainText("结束于 2026-11-27 05:00:01（北京时间）");
 		// 成交单状态说明原样显示，后台延迟确认不另设判断。
-		await check(filled).toContainText(
-			"后台延迟处理，按市场时间 22:00 的完整区间成交",
-		);
+		await check(filled).toContainText("系统稍晚处理，按 05:00 的行情成交");
 		const changes = filled.locator(".recent-ending-changes li");
 		await check(changes).toHaveCount(2);
 		await check(changes.nth(0)).toHaveText("人民币 −¥7,035.00");
@@ -589,7 +587,7 @@ test("下单成功后最近结束委托失效重取", async () => {
 			"最近 3 天结束的委托 5 笔",
 		);
 		expect(state.endingReads).toBe(1);
-		await page.getByLabel("限价（USD）").fill("100");
+		await page.getByLabel("限价（美元）").fill("100");
 		await page.getByRole("button", { name: "预览费用与资金占用" }).click();
 		await page.getByRole("button", { name: "确认提交委托" }).click();
 		await check.poll(() => state.placedOrders).toBe(1);

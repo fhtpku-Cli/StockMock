@@ -1,3 +1,4 @@
+import { currencyName } from "./analysis";
 import { useSecurityPrice } from "./InstrumentCatalog";
 import { money, sourceName, time } from "./api";
 import { CandidateInterval } from "./CandidateInterval";
@@ -23,12 +24,13 @@ export function OrderDetails({
 				</p>
 			)}
 			<CandidateInterval
+				showZone={showCommonRule}
 				interval={o.first_candidate_interval}
 				terminal={!["accepted", "cancel_pending"].includes(o.status)}
 			/>
 			<dl className="summary-list">
 				<div>
-					<dt>生效时间（北京时间）</dt>
+					<dt>生效时间{showCommonRule && "（北京时间）"}</dt>
 					<dd>{time(o.active_at)}</dd>
 				</div>
 				<div>
@@ -63,7 +65,7 @@ export function OrderDetails({
 					<div>
 						<dt>委托锁定换汇参考</dt>
 						<dd>
-							1 {o.currency} = {fxRate(o.fx_rate)} CNY ·{" "}
+							1 {currencyName(o.currency)} = {fxRate(o.fx_rate)} 人民币 ·{" "}
 							{sourceName(o.fx_source)} · {fxDate(o.fx_time)} ·
 							实际换汇以资金流水为准
 						</dd>
@@ -130,7 +132,7 @@ export function OrderDetails({
 					</dd>
 				</div>
 			</dl>
-			{o.status === "filled" && (
+			{o.status === "filled" && (o.fill_observation || showCommonRule) && (
 				<FillObservationDetails
 					observation={o.fill_observation}
 					showCommonRule={showCommonRule}

@@ -131,7 +131,7 @@ test("限价参考按证券价位精确代填，过期、超出价位和仅观�
   expect(await reference("600519.SS", "11.01")).toMatchObject({ limit_reference: null });
   expect(await reference("600519.SS", "10.501")).toMatchObject({ limit_reference: null });
   expect(await reference("510300.SS", "10.501")).toMatchObject({ limit_reference: "10.501" });
-  expect(await reference("510300.SS", "10.500", "20261127093000")).toMatchObject({ limit_reference: null });
-  expect(await reference("0700.HK", "10.50", "2026/11/27 10:00:00")).toMatchObject({ limit_reference: null });
+  expect(await reference("510300.SS", "10.500", "20261127093000")).toMatchObject({ is_stale: true, limit_reference: null });
+  expect(await reference("0700.HK", "10.50", "2026/11/27 10:00:00")).toMatchObject({ is_stale: false, limit_reference: null });
   expect(await reference("AAPL", "0.7891", "2026-11-25 16:00:00")).toMatchObject({ limit_reference: "0.7891" });
 });

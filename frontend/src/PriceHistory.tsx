@@ -168,12 +168,14 @@ export function PriceHistory({
 				selected={selected}
 				onSelect={setSelectedDay}
 			/>
-			<p className="footnote">
-				未复权价格：分红、送转的除权日可能出现跳空，不代表当天真实涨跌。
-				{intraday &&
-					"最后一根为取得时的价格，是否已收盘未确认（日线最多延迟 1 小时更新，可能比页头价格旧）。"}
-				{last?.complete == null && "最后一根是否已收盘：未知。"}
-			</p>
+			{(intraday || last?.complete == null) && (
+				<p className="footnote">
+					{intraday &&
+						"最后一根为取得时的价格，是否已收盘未确认（日线最多延迟 1 小时更新，可能比页头价格旧）。"}
+					{last?.complete == null &&
+						"最后一根是否已收盘：未知。最后一根为取得时的价格。"}
+				</p>
+			)}
 			<ReferenceLine
 				symbol={symbol}
 				market={market}
@@ -204,9 +206,6 @@ export function PriceHistory({
 							</li>
 						))}
 					</ul>
-					<p className="footnote">
-						标记为实际成交价；日线为收盘价（最后一根为取得时的价格），两者不必重合。
-					</p>
 				</section>
 			)}
 		</>
@@ -243,8 +242,8 @@ function ReferenceLine({
 		<p className="reference-line" aria-live="polite">
 			{history.isPending
 				? "正在读取参照…"
-				: result?.ok
-					? `近${label}（${shortDay(result.start)}–${shortDay(result.end)}）：本证券 ${signedPercent(result.own)}｜${reference.name} ${signedPercent(result.reference)}`
+				: !history.isError && result?.ok
+					? `近${label}（未复权，${shortDay(result.start)}–${shortDay(result.end)}）：本证券 ${signedPercent(result.own)}｜${reference.name} ${signedPercent(result.reference)}`
 					: "参照暂不可用"}
 		</p>
 	);

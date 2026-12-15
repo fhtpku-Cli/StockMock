@@ -92,11 +92,8 @@ export function AssetHistory({ roundId }: { readonly roundId?: string }) {
 					{validation && <ErrorNotice message={validation} />}
 				</form>
 			)}
-			<p className="footnote">
-				轨迹比较所选日期的首末记录，本轮收益从初始本金算到当前估值，两者的计价时点和汇率可能不同。缺日或估值不完整时断线。
-			</p>
 			<details className="reading-note">
-				<summary>资产轨迹口径说明</summary>
+				<summary>记录方式与估值时间</summary>
 				<p className="footnote">
 					{roundId ? "快捷范围截至本轮归档日。" : "快捷范围截至今天。"}
 					每个日期保留首次完整估值，金额可能与收盘时不同。当天首次采集失败后仍可补记，并保留失败原因。刷新可查看结果，历史日期不会补采。
@@ -115,32 +112,38 @@ export function AssetHistory({ roundId }: { readonly roundId?: string }) {
 						当前显示：{query.data.start_date ?? "本轮开始"} 至{" "}
 						{query.data.end_date ?? "本轮结束"}
 					</p>
-					<div className="history-summary">
-						<span>已记录首末资产变化</span>
+					<div className="history-summary footnote">
+						<span>已记录首末资产变化 </span>
 						<SignedValue
 							value={query.data.change_cny}
 							text={money(query.data.change_cny)}
 						/>
-						{query.data.reason !== "已记录首末资产变化" && (
+						<p>
+							这里比较所选区间首末两次记录，本轮收益从初始本金算到当前估值。
+						</p>
+						{!query.data.reason.startsWith("已记录首末资产变化") && (
 							<p>{query.data.reason}</p>
 						)}
-						<small>
-							实际记录 {query.data.recorded_days} 天 · 完整估值{" "}
-							{query.data.complete_days} 天 · 未记录 {query.data.missing_days}{" "}
-							天
-						</small>
-						<small>
-							实际首记录：
-							{query.data.first
-								? `${query.data.first.day} · ${time(query.data.first.captured_at)}`
-								: "无记录"}
-						</small>
-						<small>
-							实际末记录：
-							{query.data.last
-								? `${query.data.last.day} · ${time(query.data.last.captured_at)}`
-								: "无记录"}
-						</small>
+						<details>
+							<summary>记录天数与首末时间</summary>
+							<small>
+								实际记录 {query.data.recorded_days} 天 · 完整估值{" "}
+								{query.data.complete_days} 天 · 未记录 {query.data.missing_days}{" "}
+								天
+							</small>
+							<small>
+								实际首记录：
+								{query.data.first
+									? `${query.data.first.day} · ${time(query.data.first.captured_at)}`
+									: "无记录"}
+							</small>
+							<small>
+								实际末记录：
+								{query.data.last
+									? `${query.data.last.day} · ${time(query.data.last.captured_at)}`
+									: "无记录"}
+							</small>
+						</details>
 					</div>
 					{query.data.drawdown && (
 						<div className="history-drawdown">

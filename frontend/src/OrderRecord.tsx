@@ -1,6 +1,11 @@
+import { quantityUnit } from "./analysis";
 import type { ReactNode } from "react";
 import { fullTime, money, orderReason, time } from "./api";
-import { SecurityName, useSecurityPrice } from "./InstrumentCatalog";
+import {
+	SecurityName,
+	useCatalog,
+	useSecurityPrice,
+} from "./InstrumentCatalog";
 import { OrderDetails } from "./OrderDetails";
 import type { Order } from "./schema";
 import { Badge } from "./ui";
@@ -28,7 +33,9 @@ export function OrderRecord({
 	readonly located?: boolean;
 }) {
 	const priceFor = useSecurityPrice();
-	const reason = orderReason(o.status_reason);
+	const kind = useCatalog().get(o.symbol)?.kind;
+	const reason = orderReason(o.status_reason, o.filled_at);
+	const zone = showCommonRule ? "（北京时间）" : "";
 	const waiting =
 		o.status === "accepted" || o.status === "cancel_pending" ? o.waiting : null;
 	return (
@@ -43,7 +50,8 @@ export function OrderRecord({
 						<SecurityName symbol={o.symbol} />
 					</strong>
 					<span className={`order-direction ${o.side}`}>
-						{o.side === "buy" ? "买入" : "卖出"} {o.quantity} 股 / 份
+						{o.side === "buy" ? "买入" : "卖出"} {o.quantity}{" "}
+						{kind ? quantityUnit(kind) : "股 / 份"}
 					</span>
 				</div>
 				<Badge
@@ -63,24 +71,28 @@ export function OrderRecord({
 					{o.order_type === "limit" ? "限价" : "市价模拟"}{" "}
 					{priceFor(o.symbol, o.limit_price ?? o.price_bound, o.currency)}
 				</span>
-				<span>提交 {time(o.created_at)}（北京时间）</span>
+				<span>
+					提交 {time(o.created_at)}
+					{zone}
+				</span>
 				{o.status === "filled" && (
 					<span>
-						成交时间{" "}
-						{o.filled_at ? time(o.filled_at) + "（北京时间）" : "未记录"}
+						成交时间 {o.filled_at ? time(o.filled_at) + zone : "未记录"}
 					</span>
 				)}
 				{o.fill_price && (
 					<span>成交 {priceFor(o.symbol, o.fill_price, o.currency)}</span>
 				)}
-				<span>
-					费用{" "}
-					{o.fee !== null
-						? money(o.fee, o.currency)
-						: o.status === "filled"
-							? "历史值未记录"
-							: "尚未成交"}
-				</span>
+				{(o.status !== "cancelled" || o.fee !== null) && (
+					<span>
+						费用{" "}
+						{o.fee !== null
+							? money(o.fee, o.currency)
+							: o.status === "filled"
+								? "历史值未记录"
+								: "尚未成交"}
+					</span>
+				)}
 			</div>
 			{(waiting?.message || reason) && (
 				<p className="footnote">{waiting?.message ?? reason}</p>
@@ -88,7 +100,7 @@ export function OrderRecord({
 			{waiting?.checked_through && (
 				<p className="footnote">
 					本系统已处理至 {fullTime(waiting.checked_through)}
-					（北京时间），不代表市场全部成交。
+					{zone}，不代表市场全部成交。
 				</p>
 			)}
 			{o.status === "filled" && !o.fill_observation && (

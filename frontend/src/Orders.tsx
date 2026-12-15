@@ -101,7 +101,7 @@ export function Orders({
 			(filter === "all" ||
 				(filter === "active"
 					? o.status === "accepted" || o.status === "cancel_pending"
-					: o.status === "filled")),
+					: o.status === filter)),
 	);
 	return (
 		<div className="stack">
@@ -147,6 +147,7 @@ export function Orders({
 						{ id: "all", label: "全部" },
 						{ id: "active", label: "进行中" },
 						{ id: "filled", label: "已成交" },
+						{ id: "cancelled", label: "已撤单" },
 					].map((f) => (
 						<button
 							type="button"
@@ -192,6 +193,7 @@ export function Orders({
 					</Empty>
 				) : (
 					<div className="order-list" ref={listRef}>
+						<p className="footnote">以下均为北京时间</p>
 						{orders?.map((o) => (
 							<OrderRecord
 								key={o.id}

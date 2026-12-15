@@ -94,10 +94,10 @@ export type ReviewTarget = {
 	readonly orderId?: string;
 };
 export const reviewStateNames = {
-	pending: "待首次复盘",
-	needs_update: "有新进展待补充",
+	pending: "还没复盘",
+	needs_update: "有新进展，待补充",
 	reviewed: "已复盘",
-	not_due: "暂未到复盘时点",
+	not_due: "还没到复盘日",
 } as const;
 export const targetPath = (target: ReviewTarget) =>
 	`reviews/${target.subjectType}/${encodeURIComponent(target.subjectId)}`;

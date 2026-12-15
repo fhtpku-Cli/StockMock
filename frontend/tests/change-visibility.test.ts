@@ -61,8 +61,10 @@ test("混合持仓保留整列，关闭行桌面空白且没有手机涨跌行",
 	];
 	const html = renderPositions(positions);
 	const disabled =
-		html.match(/<tr data-position="AAPL">(.*?)<\/tr>/)?.[1] ?? "";
-	expect(html).toContain("今日涨跌（每股）");
+		html.match(
+			/<tr data-position="AAPL" data-expanded="false">(.*?)<\/tr>/,
+		)?.[1] ?? "";
+	expect(html).toContain("涨跌（每股或每份）");
 	expect(disabled).toContain('<td class="change-column"></td>');
 	expect(disabled).not.toContain('class="change-inline"');
 	expect(disabled).not.toContain("data-change=");
@@ -74,7 +76,7 @@ test.each([
 	["no_previous_close", "昨收不可用"],
 ] as const)("持仓 %s 仍保留桌面和手机状态文字", (status, text) => {
 	const html = renderPositions([position("AAPL", status)]);
-	expect(html).toContain("今日涨跌（每股）");
+	expect(html).toContain("涨跌（每股或每份）");
 	expect(html).toContain('class="change-inline"');
 	expect(html.split(text)).toHaveLength(3);
 });

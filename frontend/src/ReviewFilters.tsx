@@ -63,7 +63,7 @@ export function ReviewFilters({
 					}
 				>
 					<option value="">全部（含未知）</option>
-					<option value="CN">A 股</option>
+					<option value="CN">A股</option>
 					<option value="US">美股</option>
 					<option value="HK">港股</option>
 				</select>
@@ -82,7 +82,7 @@ export function ReviewFilters({
 						<option value="draft">草稿</option>
 						<option value="active">进行中</option>
 						<option value="ended">已结束</option>
-						<option value="legacy">无计划旧委托</option>
+						<option value="legacy">未关联计划</option>
 					</select>
 				</label>
 			)}

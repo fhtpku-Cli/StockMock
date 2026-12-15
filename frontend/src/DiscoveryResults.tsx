@@ -1,3 +1,5 @@
+import { marketName } from "./analysis";
+import { WatchQuote } from "./WatchQuote";
 import { Plus, Star } from "@phosphor-icons/react";
 import { canVerifyOnBuy, tradingLabel, ruleText } from "./instrumentAdmission";
 import type { Instrument } from "./schema";
@@ -13,6 +15,7 @@ export function DiscoveryResults({
 	contains,
 	pending,
 	sharedRules,
+	showQuotes,
 }: {
 	readonly items: readonly Instrument[];
 	readonly onSelect: (instrument: Instrument) => void;
@@ -20,6 +23,7 @@ export function DiscoveryResults({
 	readonly onToggle: (instrument: Instrument) => void;
 	readonly contains: (symbol: string) => boolean;
 	readonly pending: boolean;
+	readonly showQuotes?: boolean;
 	readonly sharedRules: ReadonlyMap<string, string>;
 }) {
 	const online = useOnline();
@@ -40,12 +44,23 @@ export function DiscoveryResults({
 							{instrument.name.slice(0, 1)}
 						</span>
 						<span className="security-copy">
-							<strong>{instrument.name}</strong>
+							<strong>
+								{instrument.name}{" "}
+								{!instrument.tradable && (
+									<Badge tone="warn">{tradingLabel(instrument)}</Badge>
+								)}
+							</strong>
 							<small>
-								{instrument.symbol} · {instrument.market} ·{" "}
+								{instrument.symbol} · {marketName(instrument.market)} ·{" "}
 								{instrument.kind === "ETF" ? "ETF" : "股票"}
 							</small>
 							{instrument.restriction &&
+								!(
+									instrument.market === "HK" &&
+									["港股仅供观察", "港股仅供观察，暂未开放模拟交易。"].includes(
+										instrument.restriction,
+									)
+								) &&
 								(!instrument.tradable ||
 									sharedRules.get(instrument.market) !==
 										ruleText(instrument.restriction)) && (
@@ -53,9 +68,7 @@ export function DiscoveryResults({
 								)}
 						</span>
 					</button>
-					<Badge tone={instrument.tradable ? "good" : "warn"}>
-						{tradingLabel(instrument)}
-					</Badge>
+					{showQuotes && <WatchQuote item={instrument} />}
 					<button
 						type="button"
 						className="button small"
