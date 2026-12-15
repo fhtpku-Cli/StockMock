@@ -147,6 +147,18 @@ test("无中断时不显示额外内容，兼容旧后端缺省", async () => {
 	expect(markup()).not.toContain("后台中断");
 });
 
+test("只有每日备份逾期时才显示提示，恢复后自动消失", async () => {
+	await load();
+	const normal = markup();
+	for (const status of ["off", "overdue", "ok"]) {
+		health = { ...health, backup: { status, last_date: null } };
+		await load();
+		if (status === "overdue")
+			expect(markup()).toContain("每日自动备份未按时完成");
+		else expect(markup()).toBe(normal);
+	}
+});
+
 test("有中断时显示一句汇总与恢复说明，明细默认折叠", async () => {
 	health = {
 		...health,

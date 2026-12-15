@@ -1,4 +1,5 @@
 import tables from "../market/calendar-data.json";
+import { logFailure } from "../errors";
 import { localDay, type Market } from "../market/calendar";
 import type { LedgerStore } from "../store";
 import { processingError, type TradingEngine } from "./engine";
@@ -84,6 +85,7 @@ export async function runTradeTick(
   engine: TradingEngine,
   capture: (engine: TradingEngine, now: string) => Promise<void>,
 ) {
+  let event: "trade_tick_failed" | "capture_failed" = "trade_tick_failed";
   try {
     const result = await engine.tick();
     if (result.accountUnreadable) {
@@ -95,7 +97,11 @@ export async function runTradeTick(
     try {
       await capture(engine, engine.clock());
     } catch (error) {
-      if (!processingError(error)) throw error;
+      if (!processingError(error)) {
+        event = "capture_failed";
+        throw error;
+      }
+      logFailure("capture_failed", error);
       failed = true;
     }
     const now = engine.clock();
@@ -110,7 +116,8 @@ export async function runTradeTick(
         /* 心跳写入故障不会撤销已提交的成交。 */
       }
     }
-  } catch {
+  } catch (error) {
+    logFailure(event, error);
     last.set(engine, { status: "交易处理暂不可用，下轮重试", last_run: engine.clock() });
   }
   return healthRuntime(engine).trade_worker;

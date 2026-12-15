@@ -72,6 +72,12 @@ async function route(request, env) {
   }
 
   const path = url.pathname;
+  if (path === "/api/heartbeat") {
+    if (request.method !== "GET") return new Response(null, { status: 405, headers: { Allow: "GET" } });
+    const { status, heartbeat_age_seconds, backup_status, gap_count_7d } =
+      await env.LEDGER.getByName("account").heartbeat();
+    return Response.json({ status, heartbeat_age_seconds, backup_status, gap_count_7d });
+  }
   if (!["/api", "/_maintenance"].some(prefix => path === prefix || path.startsWith(prefix + "/"))) {
     const asset = await env.ASSETS.fetch(request);
     if (path.startsWith("/assets/") && asset.headers.get("Content-Type")?.startsWith("text/html")) {
@@ -116,10 +122,16 @@ export default {
     return response;
   },
   async scheduled(controller, env) {
-    const ledger = env.LEDGER.getByName("account");
-    const minute = Math.floor(controller.scheduledTime / 60_000);
-    const jobs = [ledger.poll_plans()];
-    if (minute % 5 === 0) jobs.push(ledger.ensure_alarm());
-    await Promise.all(jobs);
+    try {
+      const ledger = env.LEDGER.getByName("account");
+      const minute = Math.floor(controller.scheduledTime / 60_000);
+      const jobs = [ledger.poll_plans()];
+      if (minute % 5 === 0) jobs.push(ledger.ensure_alarm());
+      await Promise.all(jobs);
+    } catch (error) {
+      const error_type = error instanceof Error ? error.constructor.name : "Unknown";
+      console.error(JSON.stringify({ event: "scheduled_failed", error_type }));
+      throw new Error("scheduled_failed");
+    }
   },
 };

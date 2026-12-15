@@ -206,6 +206,11 @@ export function BackgroundStatus() {
 						lastRun={query.data.plan_worker.last_run}
 						observedAt={query.data.planObservedAt}
 					/>
+					{query.data.backup?.status === "overdue" && (
+						<p className="notice" role="status">
+							每日自动备份未按时完成，系统会自动重试。
+						</p>
+					)}
 					{(gapCount > 0 || gaps.length > 0) && (
 						<WorkerGaps count={gapCount} gaps={gaps} />
 					)}

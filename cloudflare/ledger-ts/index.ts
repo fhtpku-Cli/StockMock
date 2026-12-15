@@ -3,9 +3,9 @@ import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { LedgerActivity } from "./activity";
 import { LedgerAuth } from "./auth";
-import { DomainError } from "./errors";
+import { DomainError, logFailure } from "./errors";
 import { InstrumentRegistry } from "./instruments";
-import { Maintenance, type LedgerEnv } from "./maintenance";
+import { Maintenance, saveSetting, type LedgerEnv } from "./maintenance";
 import * as calendar from "./market/calendar";
 import { createMarketClients, MarketDataError, tickSize } from "./market";
 import { knownRoute } from "./routes";
@@ -13,6 +13,7 @@ import { LedgerStore } from "./store";
 import { TradingEngine, routeTrading, healthRuntime, runTradeTick } from "./trading";
 import { routeViews } from "./views";
 import { pollPlans } from "./views/alerts";
+import { heartbeat } from "./views/health";
 import { capture } from "./views/sampling";
 
 function assemble(store: LedgerStore, env: LedgerEnv) {
@@ -26,6 +27,7 @@ function assemble(store: LedgerStore, env: LedgerEnv) {
     market: clients.trade,
     display: clients.display,
     worker: healthRuntime(engine).trade_worker,
+    dailyBackup: env.DAILY_BACKUP,
     paused: engine.paused,
     failures: engine.checkpoint().failed_since,
   });
@@ -115,6 +117,9 @@ export class Ledger extends DurableObject<LedgerEnv> {
     });
   }
 
+  heartbeat() {
+    return heartbeat(this.store, new Date().toISOString(), this.maintenance.held, this.env.DAILY_BACKUP);
+  }
   async ensure_alarm() {
     await this.activity.business(async () => {
       if (!this.maintenance.held && (await this.ctx.storage.getAlarm()) === null) {
@@ -125,8 +130,13 @@ export class Ledger extends DurableObject<LedgerEnv> {
   async poll_plans() {
     await this.activity.business(async () => {
       if (this.maintenance.held) return;
-      const { registry, clients } = this.app();
-      await pollPlans(this.store, registry.catalog(), clients.plan, registry.paused);
+      try {
+        const { registry, clients } = this.app();
+        await pollPlans(this.store, registry.catalog(), clients.plan, registry.paused);
+      } catch (error) {
+        logFailure("poll_plans_failed", error);
+        throw new Error("poll_plans_failed");
+      }
     });
   }
   async alarm() {
@@ -135,7 +145,12 @@ export class Ledger extends DurableObject<LedgerEnv> {
       await this.ctx.storage.setAlarm(Date.now() + 60_000);
       const { engine, viewContext } = this.app();
       await runTradeTick(engine, (_engine, now) => capture(this.store, viewContext(), now));
-      await this.maintenance.backupIfDue();
+      try {
+        await this.maintenance.backupIfDue();
+      } catch (error) {
+        logFailure("backup_failed", error);
+        this.store.atomic((c) => saveSetting(c, "backup_failed_at", new Date(Date.now()).toISOString()));
+      }
     });
   }
 }

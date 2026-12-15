@@ -86,6 +86,41 @@ test("旧资源缺失时返回 404，页面导航仍可回退到首页", async (
   assert.equal((await worker.fetch(new Request(origin + "/orders"), env)).status, 200);
 });
 
+test("匿名心跳只接受合法主机的 GET，严格限制返回字段且禁止缓存", async () => {
+  const env = environment();
+  const expected = { status: "ok", heartbeat_age_seconds: 1, backup_status: "ok", gap_count_7d: 0 };
+  env.LEDGER.getByName = () => ({
+    async heartbeat(...args) {
+      env.calls.push(args);
+      return { ...expected, account: "private" };
+    },
+  });
+  const url = origin + "/api/heartbeat";
+  const result = await worker.fetch(new Request(url), env);
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await result.json(), expected);
+  for (const method of ["HEAD", "POST", "PUT", "DELETE", "OPTIONS"]) {
+    const rejected = await worker.fetch(new Request(url, { method }), env);
+    assert.equal(rejected.status, 405);
+    assert.equal(rejected.headers.get("Allow"), "GET");
+  }
+  assert.equal((await worker.fetch(new Request(url, { headers: { Host: "other.example" } }), env)).status, 403);
+  assert.deepEqual(env.calls, [[]]);
+});
+
+test("定时调用失败仅记录事件与异常类型，保留失败信号且不传播原文", async (t) => {
+  const env = environment();
+  const errors = t.mock.method(console, "error", () => {});
+  env.LEDGER.getByName = () => ({
+    async poll_plans() { throw new RangeError("TEST999 12345.67 Cookie=private"); },
+  });
+  await assert.rejects(worker.scheduled({ scheduledTime: 60000 }, env), { message: "scheduled_failed" });
+  assert.deepEqual(errors.mock.calls.map(c => c.arguments), [
+    [JSON.stringify({ event: "scheduled_failed", error_type: "RangeError" })],
+  ]);
+});
+
 function chunks(path, sizes, extra = {}, method = "POST") {
   let index = 0;
   const body = new ReadableStream({

@@ -19,6 +19,7 @@ import { convert } from "./convert";
 import { health, portfolio, type AssetContext } from "./portfolio";
 
 export interface ViewContext extends AssetContext {
+  readonly dailyBackup?: string;
   catalog: readonly Item[];
   calendar: TradingCalendar;
   now?: () => string;
@@ -135,7 +136,7 @@ export async function routeViews(
     return json(pay(store, z.uuid().parse(paymentMatch[1]), await readInput(request), now));
   if (path === "/api/portfolio" && method === "GET") return json(await portfolio(store, ctx, now));
   if (path === "/api/health" && method === "GET")
-    return json(health(store, now, ctx.worker, ctx.planWorker ?? planHealth(store)));
+    return json(health(store, now, ctx.worker, ctx.planWorker ?? planHealth(store), ctx.dailyBackup));
   if (path === "/api/fx/convert" && method === "POST") {
     await convert(store, ctx, await readInput(request), now);
     return json(await portfolio(store, ctx, now));

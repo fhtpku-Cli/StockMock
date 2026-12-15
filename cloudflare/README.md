@@ -21,6 +21,8 @@ node prepare.mjs staging ../../.omo/ts-staging
 
 网页入口每分钟调用 `poll_plans`，每五分钟同时调用 `ensure_alarm`。账本闹钟处理撮合、记录资产快照，再检查北京时间当天的备份。共用测试桶的多个合成账户可分别将 `BACKUP_PREFIX` 配置为 `ledger/` 下各自的子目录，生产默认按 `ledger/YYYY-MM-DD.jsonl` 写入。维护、导出、导入、回退使用下文的同一套接口。
 
+运维检查可匿名请求同一 HTTPS 入口的 `GET /api/heartbeat`。请检查响应中的 `status` 和 `backup_status`，维护、心跳过期或备份逾期时仍可能收到 HTTP 200。接口只返回这两个状态、距上次成功的秒数和近七天中断次数，禁止缓存。入口与账本启用错误日志，关闭调用日志，不启用追踪。应用仅输出事件名和异常类型。每日备份失败后下一分钟重试，登录后的资产页只在逾期时显示提示。字段、时间边界和回退步骤见[云端运维补强实施与验收](../outputs/云端运维补强实施与验收.md)。
+
 ## Python 对照站及共用配置
 
 1. 用 `backend/.venv/bin/python cloudflare/prepare_ledger.py .omo/staging-ledger --site staging` 将当前分支的业务模块和私有账本组装到新目录。测试站、生产站分别组装。两者使用不同的 Worker、SQLite 命名空间、R2 桶和密钥。
@@ -54,6 +56,8 @@ backend/.venv/bin/python scripts/cloud_backup.py collect "$SITE_URL" "$PRIVATE_B
 ```
 
 `download` 和 `collect` 从进程环境读取导出密钥。`collect` 只在专用私有目录管理其命名的副本，成功下载、重建和校验后保留最新 10 份。正式切换时另用项目原有 `scripts/backup.py create` 保存正式数据库、配置、密码、源码与静态资源的成套包。
+
+每周账号外备份由 `scripts/cloud_backup_weekly.py` 完成：`install` 安装每周日 10:17 的 launchd 任务，`run` 下载并核对副本，存放在 `~/Library/Application Support/StockMock/cloud-weekly/`，详见 `outputs/云端运维补强实施与验收.md`。
 
 **时间点恢复。** 先在 Worker 部署配置设置 `HOLD_WRITES=1`，验证业务请求返回 503，再执行平台恢复。此开关位于被回拨的数据库之外，闹钟和 Cron 也会检查。在恢复目标实例上调用 `/_maintenance/enable`，撤销历史会话并使当时配置的导入密钥失效。撤下该密钥，确认数据库仍处于维护状态，再解除外部停写。在维护状态登录，通过 `GET /api/rounds` 取得当前轮次，再以 `GET /api/rounds/{round_id}` 核对余额、最近委托并逐表比对。全部核对通过后才开放写入。
 
