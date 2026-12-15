@@ -233,7 +233,16 @@ function completeBar(market: Market, day: string, at: string): boolean | null {
 }
 async function quoteView(client: MarketClient, item: Instrument, clock: () => number) {
   const { quote, previous_close: previous } = await client.quoteReference(item);
+  const now = new Date(clock()).toISOString();
+  // 观察证券也按估值日历判断时效。未知时不把报价当作现价。
+  let is_stale: boolean | null = null;
+  try {
+    is_stale = stalePrice(item, quote.market_time, now);
+  } catch {
+    // 日历超出覆盖范围。
+  }
   const base = {
+    is_stale,
     symbol: item.symbol,
     price: quote.price,
     tick_size: item.tick_size === null ? null : tickSize(item, quote.price),
@@ -250,11 +259,10 @@ async function quoteView(client: MarketClient, item: Instrument, clock: () => nu
       quote.symbol === item.symbol && quote.currency === item.currency) {
     const price = new Decimal(quote.price);
     const tick = new Decimal(base.tick_size);
-    const now = new Date(clock()).toISOString();
     const inRange = item.market !== "CN" || !previous || !item.price_limit_ratio ||
       price.minus(previous).abs().lte(new Decimal(previous).times(item.price_limit_ratio).plus(tick.div(2)));
     try {
-      if (inRange && price.gt(0) && price.mod(tick).isZero() && !stalePrice(item, quote.market_time, now) &&
+      if (inRange && price.gt(0) && price.mod(tick).isZero() && is_stale === false &&
           Date.parse(quote.retrieved_at) <= Date.parse(now) &&
           Date.parse(quote.market_time) <= Date.parse(quote.retrieved_at))
         limit_reference = price.toFixed(tick.decimalPlaces());

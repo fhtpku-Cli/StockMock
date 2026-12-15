@@ -58,3 +58,22 @@ export function filterParams(values: Readonly<Record<string, string>>): string {
 		Object.entries(values).filter(([, value]) => value !== ""),
 	).toString();
 }
+
+export const currencyName = (currency: string): string =>
+	({ CNY: "人民币", USD: "美元", HKD: "港币" })[currency] ?? currency;
+export const quantityUnit = (kind: string) => (kind === "ETF" ? "份" : "股");
+
+export function estimatedAmount(
+	quantity: string,
+	limit: string,
+): string | null {
+	if (!/^\d{1,16}$/.test(quantity) || !/^\d{1,16}(?:\.\d{1,8})?$/.test(limit))
+		return null;
+	const scale = limit.split(".")[1]?.length ?? 0;
+	const product = BigInt(quantity) * BigInt(limit.replace(".", ""));
+	if (!product) return null;
+	const digits = product.toString().padStart(scale + 1, "0");
+	const whole = scale ? digits.slice(0, -scale) : digits;
+	const fraction = scale ? digits.slice(-scale).replace(/0+$/, "") : "";
+	return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction.padEnd(2, "0")}`;
+}

@@ -1,3 +1,5 @@
+import { currencyName, compareDecimal } from "./analysis";
+import { ReviewEntry } from "./ReviewEntry";
 import { ArrowRight } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { ActiveOrdersSummary } from "./ActiveOrdersSummary";
@@ -11,10 +13,11 @@ import { Positions } from "./Positions";
 import { RecentEndings } from "./RecentEndings";
 import { SignedValue } from "./SignedValue";
 import { portfolioSchema } from "./schema";
-import { Badge, ErrorNotice, Loading, Panel } from "./ui";
+import { ErrorNotice, Loading, Panel } from "./ui";
 import type { SymbolError } from "./useInstrumentNavigation";
 export function PortfolioView({
 	onExplore,
+	onReviews,
 	onCash,
 	onSymbol,
 	onOrders,
@@ -22,6 +25,7 @@ export function PortfolioView({
 	symbolError = null,
 	onReviewOpen,
 }: {
+	readonly onReviews: () => void;
 	readonly onExplore: () => void;
 	readonly onCash: () => void;
 	readonly onSymbol: (symbol: string) => void;
@@ -45,6 +49,13 @@ export function PortfolioView({
 			/>
 		);
 	const p = query.data;
+	const cash = p.cash.filter(
+		(c) =>
+			c.currency === "CNY" ||
+			[c.available, c.balance, c.reserved].some(
+				(amount) => compareDecimal(amount, "0") !== 0,
+			),
+	);
 	const daily =
 		!query.isError &&
 		p.total_assets_cny !== null &&
@@ -68,7 +79,7 @@ export function PortfolioView({
 					<span className="eyebrow">
 						总资产 <span>· 折合人民币</span>
 					</span>
-					<Badge tone="good">个人模拟账户</Badge>
+					<ReviewEntry roundId={p.round_id} open={onReviews} />
 				</div>
 				<div className="asset-value">{money(p.total_assets_cny)}</div>
 				<div className="daily-change">
@@ -79,7 +90,7 @@ export function PortfolioView({
 								value={daily.amount_cny}
 								text={money(daily.amount_cny)}
 							/>
-							<SignedValue value={daily.percent} text={daily.percent + "%"} />
+							<SignedValue value={daily.percent} text={`${daily.percent}%`} />
 							<small>北京时间 {fullTime(daily.since).slice(11)} 起</small>
 						</>
 					) : (
@@ -148,7 +159,9 @@ export function PortfolioView({
 					{...(onReviewOpen && { onReviewOpen })}
 					compact
 				/>
-				{p.composition && <Composition value={p.composition} />}
+				{p.composition && (
+					<Composition positions={p.positions} value={p.composition} />
+				)}
 				<div className="dashboard-grid">
 					<AssetHistory />
 					<Panel
@@ -160,7 +173,7 @@ export function PortfolioView({
 						}
 					>
 						<div className="cash-list">
-							{p.cash.map((c) => (
+							{cash.map((c) => (
 								<div className="cash-row" key={c.currency}>
 									<span className="currency-icon">
 										{c.currency === "CNY"
@@ -170,22 +183,15 @@ export function PortfolioView({
 												: "HK"}
 									</span>
 									<div>
-										<strong>
-											{
-												({ CNY: "人民币", USD: "美元", HKD: "港币" } as const)[
-													c.currency === "USD"
-														? "USD"
-														: c.currency === "HKD"
-															? "HKD"
-															: "CNY"
-												]
-											}
-										</strong>
-										<small>{c.currency} · 可用</small>
+										<strong>{currencyName(c.currency)}</strong>
+										<small>可用</small>
 									</div>
 									<b>{money(c.available, c.currency)}</b>
 								</div>
 							))}
+							{cash.length < p.cash.length && (
+								<small className="muted">其他币种余额为 0</small>
+							)}
 						</div>
 						<p className="footnote">
 							外币买入时可自动换汇，卖出所得留在对应币种账户。每笔成交收取 0.05%

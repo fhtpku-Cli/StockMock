@@ -62,8 +62,9 @@
 	text-align: left;
 	font-size: 14px;
 }
-.nav-item:hover {
-	background: var(--soft);
+.nav-item:not(.active):hover {
+	color: var(--ink);
+	background: color-mix(in srgb, var(--soft) 35%, transparent);
 }
 .nav-item.active {
 	color: var(--accent);

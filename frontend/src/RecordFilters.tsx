@@ -70,7 +70,7 @@ export function RecordFilters({
 					onChange={(e) => onChange({ ...value, market: e.target.value })}
 				>
 					<option value="all">全部（含未关联）</option>
-					<option value="CN">A 股 / 人民币</option>
+					<option value="CN">A股 / 人民币</option>
 					<option value="HK">港股 / 港币</option>
 					<option value="US">美股 / 美元</option>
 				</select>

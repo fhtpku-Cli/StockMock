@@ -9,8 +9,8 @@ import {
 } from "./schema";
 import { Trade } from "./Trade";
 import { ErrorNotice, Loading, Modal } from "./ui";
-export const canReorder = (order: Order) =>
-	["cancelled", "expired", "terminated"].includes(order.status);
+export const canReorder = (order: Pick<Order, "status">) =>
+	["filled", "cancelled", "expired", "terminated"].includes(order.status);
 export function ReorderTrade({
 	order,
 	onClose,

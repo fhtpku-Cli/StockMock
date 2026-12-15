@@ -87,7 +87,7 @@ export function health(store: LedgerStore, now: string, worker = initialWorker, 
     })),
   };
 }
-export function stalePrice(item: Item, time: string, now: string) {
+export function stalePrice(item: Pick<Item, "market">, time: string, now: string) {
   const at = micros(time),
     current = micros(now);
   if (at > current) return true;

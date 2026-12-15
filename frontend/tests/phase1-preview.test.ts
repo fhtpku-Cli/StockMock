@@ -47,7 +47,7 @@ test.each([
 	const view = render({ ...base, position_impact: { ...impact, status } });
 	expect(view).toContain(reason);
 	expect(view).toContain("本单占用人民币约为人民币可用资金的 4.00%");
-	expect(view).toContain("本单占用外币约为 USD 可用资金的 7.01%");
+	expect(view).toContain("本单占用外币约为美元可用资金的 7.01%");
 	expect(view).not.toContain("冻结");
 	expect(view).toContain("另有 2 张活动委托未计入");
 	expect(view).not.toContain("成交后约");

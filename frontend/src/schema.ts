@@ -148,6 +148,7 @@ export const portfolioSchema = z.object({
 });
 export type Portfolio = z.infer<typeof portfolioSchema>;
 export const quoteSchema = z.object({
+	is_stale: z.boolean().nullish(),
 	limit_reference: decimal.nullish(),
 	symbol: z.string(),
 	price: decimal,

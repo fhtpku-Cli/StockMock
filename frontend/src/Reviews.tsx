@@ -44,7 +44,8 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 			last.next_cursor
 				? { cursor: last.next_cursor, roundId: last.round_id }
 				: undefined,
-		refetchOnWindowFocus: false,
+		refetchOnWindowFocus: true,
+		refetchInterval: roundId ? false : 30_000,
 	});
 	useEffect(() => {
 		if (
@@ -81,7 +82,7 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 						refresh();
 					}}
 				>
-					<option value="todo">待处理（待复盘和需更新）</option>
+					<option value="todo">待复盘或补充</option>
 					<option value="all">全部记录</option>
 					{(["pending", "needs_update", "reviewed", "not_due"] as const).map(
 						(key) => (
@@ -107,9 +108,6 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 				/>
 			</details>
 			<div className="review-toolbar">
-				<button type="button" className="button" onClick={refresh}>
-					刷新复盘列表
-				</button>
 				<details className="reading-note">
 					<summary>导出</summary>
 					<CsvDownload
@@ -144,6 +142,7 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 					可调整筛选查看其他计划或旧委托。
 				</Empty>
 			)}
+			{items.length > 0 && <p className="footnote">以下均为北京时间</p>}
 			<div className="review-list">
 				{first &&
 					items.map((review) => (
@@ -159,7 +158,7 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 									) : (
 										"未知证券"
 									)}{" "}
-									· {review.plan ? "计划" : "未关联计划的委托"}
+									{review.plan && "· 计划"}
 								</strong>
 								<Badge
 									tone={
@@ -179,7 +178,7 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 							</p>
 							<p className="footnote">
 								{review.order_count} 笔委托 · {review.filled_count} 笔成交 ·
-								最近记录 {time(review.latest_record_at)}（北京时间）
+								最近记录 {time(review.latest_record_at)}
 							</p>
 							{review.update_reasons.map((reason) => (
 								<p className="footnote" key={reason}>
@@ -198,7 +197,7 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 									})
 								}
 							>
-								查看计划与实际结果
+								{review.plan ? "查看计划与实际结果" : "复盘这笔交易"}
 							</button>
 						</article>
 					))}

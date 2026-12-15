@@ -1,3 +1,9 @@
+import {
+	currencyName,
+	estimatedAmount,
+	marketName,
+	quantityUnit,
+} from "./analysis";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	useEffect,
@@ -416,7 +422,9 @@ export function Trade({
 		document.addEventListener("visibilitychange", resume);
 		return () => document.removeEventListener("visibilitychange", resume);
 	}, [preview.reset]);
-	const stickyActions = compact && (preview.isSuccess || !!unresolved);
+	const stickyActions = compact;
+	const unit = quantityUnit(instrument.kind);
+	const estimate = estimatedAmount(draft.quantity, draft.price);
 	useLayoutEffect(() => {
 		const bar = actions.current;
 		const dialog = bar?.closest("dialog");
@@ -498,7 +506,7 @@ export function Trade({
 			)}
 			<div className="trade-reference">
 				<p>
-					参考报价 ·{" "}
+					{quote.data?.is_stale ? "报价已过期" : "参考报价"} ·{" "}
 					{quote.isSuccess && online
 						? `${price(quote.data.price, quote.data.currency, quote.data.tick_size ?? instrument.tick_size ?? undefined)} · ${fullTime(quote.data.market_time)}（北京时间）`
 						: quote.isPending && online
@@ -510,8 +518,8 @@ export function Trade({
 				)}
 				<p>
 					{side === "buy"
-						? `${instrument.currency} 可用现金 · ${portfolio.isSuccess && online && cash ? money(cash.available, cash.currency) : "暂不可用"}`
-						: `当前可卖 · ${portfolio.isSuccess && online ? `${position?.sellable ?? 0} 股 / 份` : "暂不可用"}`}
+						? `${currencyName(instrument.currency)}可用现金 · ${portfolio.isSuccess && online && cash ? money(cash.available, cash.currency) : "暂不可用"}`
+						: `当前可卖 · ${portfolio.isSuccess && online ? `${position?.sellable ?? 0} ${unit}` : "暂不可用"}`}
 					{side === "buy" &&
 						instrument.currency !== "CNY" &&
 						" · 换汇金额见预览"}
@@ -651,8 +659,8 @@ export function Trade({
 								{side === "buy" &&
 								instrument.min_buy_quantity != null &&
 								instrument.min_buy_quantity !== instrument.quantity_step
-									? `数量（${instrument.min_buy_quantity} 起，递增 ${instrument.quantity_step ?? instrument.lot_size}）`
-									: `数量（每手 ${instrument.lot_size}）`}
+									? `数量（${unit}，${instrument.min_buy_quantity} 起，递增 ${instrument.quantity_step ?? instrument.lot_size}）`
+									: `数量（${unit}，每手 ${instrument.lot_size}）`}
 							</label>
 							<input
 								id="quantity"
@@ -675,7 +683,9 @@ export function Trade({
 						</div>
 						{draft.type === "limit" && (
 							<div className="field">
-								<label htmlFor="limit">限价（{instrument.currency}）</label>
+								<label htmlFor="limit">
+									限价（{currencyName(instrument.currency)}）
+								</label>
 								<input
 									id="limit"
 									inputMode="decimal"
@@ -701,17 +711,20 @@ export function Trade({
 							</div>
 						)}
 					</div>
-					<p className="footnote">
-						{instrument.market} · 买入{" "}
-						{instrument.min_buy_quantity ?? instrument.lot_size} 股 / 份起，递增{" "}
-						{instrument.quantity_step ?? instrument.lot_size} 股 /
-						份。卖出数量以可卖持仓和预览校验为准。{" "}
-						{instrument.tick_rule === "HK"
-							? "港股价位随价格区间与证券类型变化，以预览校验为准。"
-							: instrument.tick_rule === "US"
-								? "美股低于 1 美元的报价可保留四位小数，以预览校验为准。"
-								: `最小价位 ${instrument.tick_size} ${instrument.currency}`}{" "}
-						数量快捷选择由账户可用资金或可卖份额计算，含费用与换汇，仍需预览。
+					<p className="trade-estimate" aria-live="polite">
+						预计金额 ·{" "}
+						{draft.type === "market" ? (
+							"以预览为准"
+						) : (
+							<>
+								<strong>
+									{estimate
+										? `${estimate} ${currencyName(instrument.currency)}`
+										: "—"}
+								</strong>
+								<small>不含费用，以预览为准</small>
+							</>
+						)}
 					</p>
 					<div className="button-row">
 						{[25, 50, 100].map((percent) => (
@@ -745,6 +758,21 @@ export function Trade({
 							onChange={(e) => change({ reason: e.target.value })}
 						/>
 					</div>
+					<details>
+						<summary>数量与价格规则</summary>
+						<p className="footnote">
+							{marketName(instrument.market)} · 买入{" "}
+							{instrument.min_buy_quantity ?? instrument.lot_size} {unit}
+							起，递增 {instrument.quantity_step ?? instrument.lot_size} {unit}
+							。卖出数量以可卖持仓和预览校验为准。{" "}
+							{instrument.tick_rule === "HK"
+								? "港股价位随价格区间与证券类型变化，以预览校验为准。"
+								: instrument.tick_rule === "US"
+									? "美股低于 1 美元的报价可保留四位小数，以预览校验为准。"
+									: `最小价位 ${instrument.tick_size} ${currencyName(instrument.currency)}。`}{" "}
+							数量快捷选择由账户可用资金或可卖份额计算，含费用与换汇，仍需预览。
+						</p>
+					</details>
 					<details>
 						<summary>记录目标价与止损参考价</summary>
 						<p className="footnote">
@@ -786,16 +814,23 @@ export function Trade({
 							</p>
 						)}
 					{canSync && (
-						<label className="confirm-check">
-							<input
-								type="checkbox"
-								checked={draft.saveAsPlan}
-								onChange={(event) =>
-									change({ saveAsPlan: event.target.checked })
-								}
-							/>
-							同时保存为该证券的进行中计划（启用到价提醒与复盘提醒）
-						</label>
+						<details>
+							<summary>
+								{draft.saveAsPlan
+									? "已选择同步保存为计划"
+									: "同步保存为计划（选填）"}
+							</summary>
+							<label className="confirm-check">
+								<input
+									type="checkbox"
+									checked={draft.saveAsPlan}
+									onChange={(event) =>
+										change({ saveAsPlan: event.target.checked })
+									}
+								/>
+								同时保存为该证券的进行中计划（启用到价提醒与复盘提醒）
+							</label>
+						</details>
 					)}
 					{checkPlans && planTaken && !draft.saveAsPlan && (
 						<div className="field">
@@ -852,6 +887,7 @@ export function Trade({
 						className="trade-preview-start"
 					>
 						<TradePreview
+							unit={unit}
 							tickSize={
 								instrument.currency === "USD" ? undefined : instrument.tick_size
 							}

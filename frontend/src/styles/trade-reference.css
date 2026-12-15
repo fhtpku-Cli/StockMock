@@ -23,7 +23,6 @@
 	margin-top: 8px;
 }
 
-/* 窄屏与横屏触屏：预览成功或委托待确认时，操作栏贴在弹窗滚动容器底部。 */
 @media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
 	.trade-actions {
 		position: sticky;
@@ -39,5 +38,24 @@
 	}
 	.trade-actions > :not(button) {
 		margin-bottom: 12px;
+	}
+}
+
+.trade-estimate {
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+.trade-estimate small {
+	display: block;
+	color: var(--muted);
+	font-size: 12px;
+}
+
+@media (max-width: 700px) {
+	.modal-body:has(.trade-actions) {
+		padding-top: 8px;
+	}
+	.trade-estimate {
+		margin-bottom: var(--s2);
 	}
 }

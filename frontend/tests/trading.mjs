@@ -43,18 +43,19 @@ try {
 	await page.getByRole("button", { name: "进入我的空间" }).click();
 	await page.getByRole("heading", { name: "资产概览" }).waitFor();
 	await page.getByRole("button", { name: "自选", exact: true }).click();
+	await page.getByRole("button", { name: "浏览全部", exact: true }).click();
 	await page.locator(".security-main").filter({ hasText: "贵州茅台" }).click();
 	await expect(
 		page.getByRole("button", { name: "模拟买入", exact: true }),
 	).toBeEnabled();
 	await page.getByRole("button", { name: "模拟买入", exact: true }).click();
 	await expect(page.locator(".trade-reference")).toContainText("北京时间");
-	await expect(page.locator(".trade-reference")).toContainText("CNY 可用现金");
+	await expect(page.locator(".trade-reference")).toContainText("人民币可用现金");
 	await page.getByRole("button", { name: "返回标的详情" }).click();
 	await expect(page.getByRole("dialog")).toHaveAccessibleName("贵州茅台");
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.getByRole("button", { name: "模拟买入", exact: true }).click();
-	await page.getByLabel("限价（CNY）").fill("100");
+	await page.getByLabel("限价（人民币）").fill("100");
 	await page
 		.getByLabel("这次交易的理由")
 		.fill("受控测试：验证限价预览与资金占用。");
@@ -68,11 +69,11 @@ try {
 	await page.setViewportSize({ width: 1440, height: 1000 });
 	await capture("controlled-preview");
 	const axe = (await new AxeBuilder({ page }).analyze()).violations;
-	await page.getByLabel("数量（每手 100）").fill("200");
+	await page.getByLabel("数量（股，每手 100）").fill("200");
 	await expect(page.getByRole("heading", { name: "确认这笔委托" })).toHaveCount(
 		0,
 	);
-	await page.getByLabel("数量（每手 100）").fill("100");
+	await page.getByLabel("数量（股，每手 100）").fill("100");
 	await page.getByRole("button", { name: "预览费用与资金占用" }).click();
 	await page.getByRole("button", { name: "确认提交委托" }).click();
 	await expect(page.locator(".order-row")).toHaveCount(1);
@@ -134,9 +135,10 @@ try {
 	await page.keyboard.press("Escape");
 	await page.keyboard.press("Escape");
 	await page.getByRole("button", { name: "自选", exact: true }).click();
+	await page.getByRole("button", { name: "浏览全部", exact: true }).click();
 	await page.locator(".security-main").filter({ hasText: "贵州茅台" }).click();
 	await page.getByRole("button", { name: "模拟卖出", exact: true }).click();
-	await page.getByLabel("限价（CNY）").fill("100");
+	await page.getByLabel("限价（人民币）").fill("100");
 	await page.getByRole("button", { name: "预览费用与资金占用" }).click();
 	await expect(page.getByRole("alert")).toContainText("可卖持仓不足");
 	await capture("controlled-sell-rejected");
