@@ -1,10 +1,12 @@
-import { launchBrowser, baseUrl } from "./browser.mjs";
-import { devices, expect } from "@playwright/test";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { devices, expect } from "@playwright/test";
+import { baseUrl, launchBrowser } from "./browser.mjs";
+
 const out = process.env.FRONTEND_EVIDENCE_DIR
 	? process.env.FRONTEND_EVIDENCE_DIR.replace(/\/?$/, "/")
-	: new URL("../../.omo/evidence/mobile-ui/", import.meta.url).pathname;
+	: fileURLToPath(new URL("../../.omo/evidence/mobile-ui/", import.meta.url));
 await mkdir(out, { recursive: true });
 const address = process.env.FRONTEND_TEST_RESOLVE_ADDRESS;
 const hostResolverRules = address

@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { expect } from "@playwright/test";
 import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
@@ -24,7 +25,7 @@ let history = [
 ];
 let historyStatus = 200;
 const server = await createServer({
-	root: new URL("../", import.meta.url).pathname,
+	root: fileURLToPath(new URL("../", import.meta.url)),
 	configFile: false,
 	plugins: [
 		react(),
