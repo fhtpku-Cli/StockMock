@@ -1,5 +1,6 @@
 """用锁定的交易所日历构建三市场离线日程。在 backend 运行 python -m tools.generate_calendars。"""
 
+from calendar import SATURDAY
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from textwrap import wrap
@@ -11,14 +12,41 @@ from app.calendar_table import Schedule, TableDefinition
 
 EXCHANGES: Final = {"CN": "XSHG", "HK": "XHKG", "US": "XNYS"}
 FIRST: Final = "2006-11-29"
+CN_END: Final = date(2027, 12, 31)
+# 国务院办公厅 2027 年部分节假日安排草案映射，待上交所通知逐日核对后定稿。
+CN_CLOSED_2027: Final = frozenset(
+    {
+        "01-01",
+        "02-05",
+        "02-08",
+        "02-09",
+        "02-10",
+        "02-11",
+        "02-12",
+        "04-05",
+        "05-03",
+        "05-04",
+        "05-05",
+        "06-09",
+        "09-15",
+        "10-01",
+        "10-04",
+        "10-05",
+        "10-06",
+        "10-07",
+    }
+)
 
 
 def source(market: str) -> xcals.ExchangeCalendar:
-    """港美保留依赖默认覆盖及 2027 全年，A 股仅生成已批准的日期。"""
+    """港美保留原覆盖，A 股优先使用上游已收录的完整年度。"""
     name = EXCHANGES[market]
-    end = date(2026, 12, 31)
-    if market != "CN":
-        end = max(xcals.get_calendar(name).default_end().to_pydatetime().date(), date(2028, 1, 3))
+    cal = xcals.get_calendar(name)
+    if market == "CN":
+        bound = cal.bound_max()
+        end = CN_END if bound is None or bound.to_pydatetime().date() >= CN_END else date(2026, 12, 31)
+    else:
+        end = max(cal.default_end().to_pydatetime().date(), date(2028, 1, 3))
     return xcals.get_calendar(name, start=FIRST, end=end.isoformat())
 
 
@@ -52,6 +80,12 @@ def build(market: str) -> TableDefinition:
         if schedule not in schedules:
             schedules.append(schedule)
         days.append(chr(ord("A") + schedules.index(schedule)))
+    if market == "CN" and last == date(2026, 12, 31):
+        session_code = days[-1]
+        for offset in range(1, (CN_END - last).days + 1):
+            day = last + timedelta(days=offset)
+            closed = day.weekday() >= SATURDAY or day.strftime("%m-%d") in CN_CLOSED_2027
+            days.append("." if closed else session_code)
     return TableDefinition(first, str(cal.tz), tuple(schedules), "".join(days))
 
 
