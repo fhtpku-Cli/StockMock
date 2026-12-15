@@ -284,7 +284,14 @@ export function Positions({
 													>
 														{expanded.has(row.symbol)
 															? "收起持仓明细"
-															: "数量、成本与可卖明细"}
+															: row.sellable < row.quantity
+																? "持仓明细"
+																: "数量、成本与可卖明细"}
+														{!expanded.has(row.symbol) &&
+															row.sellable < row.quantity &&
+															(row.sellable === 0
+																? " · 暂不可卖"
+																: ` · 可卖 ${number(row.sellable)} / ${number(row.quantity)}`)}
 														{row.reserved > 0 && " · 有卖单占用"}
 													</button>
 												</td>

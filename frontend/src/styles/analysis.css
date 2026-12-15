@@ -348,6 +348,11 @@
 	font-variant-numeric: tabular-nums;
 }
 @container (max-width: 650px) {
+	.position-more .text-button {
+		max-width: 100%;
+		white-space: normal;
+		text-align: left;
+	}
 	.positions-table .position-more {
 		display: block;
 		grid-column: 1 / -1;

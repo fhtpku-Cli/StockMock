@@ -132,7 +132,7 @@ export function OrderDetails({
 					</dd>
 				</div>
 			</dl>
-			{o.status === "filled" && (o.fill_observation || showCommonRule) && (
+			{o.status === "filled" && o.fill_observation && (
 				<FillObservationDetails
 					observation={o.fill_observation}
 					showCommonRule={showCommonRule}

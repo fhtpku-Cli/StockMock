@@ -203,7 +203,7 @@
 		width: 100%;
 	}
 	.segmented[aria-label="筛选委托"] button {
-		flex: 1;
+		flex: 1 0 auto;
 		padding-inline: 4px;
 	}
 }

@@ -265,3 +265,7 @@ details .footnote {
 	display: block;
 	font-variant-numeric: tabular-nums;
 }
+.quote-price.stale,
+.quote-price.stale + .change-line {
+	color: var(--muted);
+}

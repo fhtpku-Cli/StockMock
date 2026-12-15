@@ -142,6 +142,7 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 					可调整筛选查看其他计划或旧委托。
 				</Empty>
 			)}
+			{items.length > 0 && <p className="footnote">以下均为北京时间</p>}
 			<div className="review-list">
 				{first &&
 					items.map((review) => (
@@ -177,7 +178,7 @@ export function Reviews({ roundId }: { readonly roundId?: string }) {
 							</p>
 							<p className="footnote">
 								{review.order_count} 笔委托 · {review.filled_count} 笔成交 ·
-								最近记录 {time(review.latest_record_at)}（北京时间）
+								最近记录 {time(review.latest_record_at)}
 							</p>
 							{review.update_reasons.map((reason) => (
 								<p className="footnote" key={reason}>

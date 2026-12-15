@@ -94,6 +94,23 @@ describe("时段响应边界", () => {
 });
 
 describe("实际组件文案", () => {
+	test("收盘竞价有下一时段时保留时区，限价预挂另起一句", () => {
+		const value = marketSessionSchema.parse({
+			...base,
+			phase: "unsupported_closing",
+			as_of: "2026-10-29T14:58:00+08:00",
+			current_period: null,
+			next_period: {
+				start: "2026-10-30T09:30:00+08:00",
+				end: "2026-10-30T11:30:00+08:00",
+			},
+		});
+		const html = renderToStaticMarkup(
+			createElement(MarketSessionFacts, { value }),
+		);
+		expect(html).toContain("收盘竞价中，暂不能下单");
+		expect(html).toContain("2026-10-30 09:30 开盘（北京时间）。限价预挂");
+	});
 	test("北京时间精确到秒且下一段不是当前开盘", () => {
 		const html = renderToStaticMarkup(
 			createElement(MarketSessionFacts, {
@@ -131,9 +148,13 @@ describe("实际组件文案", () => {
 		expect(html).not.toContain("本段结束");
 		expect(html).not.toContain("支持时段内");
 		if (phase === "unknown") expect(html).toContain("市场时段暂不可用");
-		else expect(html).toContain("下一交易时段暂不可用");
-		if (phase === "unsupported_closing")
+		else expect(html).toContain("暂时无法确认下次开盘时间");
+		expect(html).not.toContain("（北京时间）");
+		if (phase === "unsupported_closing") {
+			expect(html).toContain("收盘竞价中，暂不能下单");
+			expect(html).toContain("开盘时间。限价预挂");
 			expect(html).toContain("参考日实际收盘");
+		}
 	});
 });
 

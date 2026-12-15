@@ -7,7 +7,7 @@ const phaseLabels = {
 	supported: "交易时段内",
 	before_open: "未开盘",
 	break: "午间休市",
-	unsupported_closing: "收盘阶段，本应用不支持",
+	unsupported_closing: "收盘竞价中，暂不能下单",
 	after_hours: "今天的模拟交易已结束",
 	non_session_day: "休市日",
 	unknown: "市场时段暂不可用",
@@ -37,10 +37,10 @@ export function MarketSessionFacts({ value }: { readonly value: Session }) {
 				? ` · 本段至 ${dateFormat.format(new Date(value.current_period.end)).slice(11, 16)}`
 				: when
 					? ` · ${when} ${value.phase === "break" ? "继续" : "开盘"}`
-					: value.phase !== "unknown" && " · 下一交易时段暂不可用"}
-			{value.phase !== "unknown" && "（北京时间）"}
+					: value.phase !== "unknown" && " · 暂时无法确认下次开盘时间"}
+			{(value.current_period || when) && "（北京时间）"}
 			{value.phase === "unsupported_closing" &&
-				"限价预挂仍须等待参考日实际收盘，并取得合格日线。"}
+				"。限价预挂仍须等待参考日实际收盘，并取得合格日线。"}
 		</p>
 	);
 }

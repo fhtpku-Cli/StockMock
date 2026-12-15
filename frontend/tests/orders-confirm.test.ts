@@ -173,3 +173,55 @@ test.each(["进行中", "已成交"])(
 	},
 	20000,
 );
+
+test("未成交结束只收录已撤单、已过期和已终止，全部保留六种状态", async () => {
+	const executablePath = process.env.CHROME_PATH;
+	const browser = await chromium.launch(
+		executablePath ? { executablePath } : {},
+	);
+	const page = await browser.newPage();
+	try {
+		const statuses = [
+			"accepted",
+			"cancel_pending",
+			"filled",
+			"cancelled",
+			"expired",
+			"terminated",
+		];
+		await page.route("**/*", async (route) => {
+			const path = new URL(route.request().url()).pathname;
+			if (path === "/api/orders")
+				await route.fulfill({
+					json: statuses.map((status) => ({ ...accepted, id: status, status })),
+				});
+			else if (path === "/")
+				await route.fulfill({
+					contentType: "text/html",
+					body: '<div id="root"></div>',
+				});
+			else await route.abort();
+		});
+		await page.goto("http://stockmock-confirm.test/");
+		await page.addScriptTag({ content: fixture });
+		const labels = page.locator(".order-row .order-top .badge");
+		const ended = ["已撤单", "已过期", "已终止"];
+		await expectBrowser(labels).toHaveText([
+			"等待成交",
+			"撤单确认中",
+			"已成交",
+			...ended,
+		]);
+		await page.getByRole("button", { name: "未成交结束", exact: true }).click();
+		await expectBrowser(labels).toHaveText(ended);
+		await expectBrowser(
+			page.locator(".order-details").filter({ hasText: "尚未成交" }),
+		).toHaveCount(0);
+		await page.getByRole("button", { name: "进行中", exact: true }).click();
+		await expectBrowser(labels).toHaveText(["等待成交", "撤单确认中"]);
+		await page.getByRole("button", { name: "已成交", exact: true }).click();
+		await expectBrowser(labels).toHaveText(["已成交"]);
+	} finally {
+		await browser.close();
+	}
+}, 20000);

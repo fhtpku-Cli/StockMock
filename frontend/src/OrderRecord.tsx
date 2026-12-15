@@ -6,9 +6,19 @@ import {
 	useCatalog,
 	useSecurityPrice,
 } from "./InstrumentCatalog";
+import { FillObservationDetails } from "./FillObservationDetails";
 import { OrderDetails } from "./OrderDetails";
 import type { Order } from "./schema";
 import { Badge } from "./ui";
+
+export const orderGroup = {
+	accepted: "active",
+	cancel_pending: "active",
+	filled: "filled",
+	cancelled: "unfilled",
+	expired: "unfilled",
+	terminated: "unfilled",
+} as const satisfies Record<Order["status"], string>;
 
 const statuses = {
 	accepted: "等待成交",
@@ -83,7 +93,7 @@ export function OrderRecord({
 				{o.fill_price && (
 					<span>成交 {priceFor(o.symbol, o.fill_price, o.currency)}</span>
 				)}
-				{(o.status !== "cancelled" || o.fee !== null) && (
+				{(orderGroup[o.status] !== "unfilled" || o.fee !== null) && (
 					<span>
 						费用{" "}
 						{o.fee !== null
@@ -104,7 +114,7 @@ export function OrderRecord({
 				</p>
 			)}
 			{o.status === "filled" && !o.fill_observation && (
-				<p className="footnote">历史记录未保存完整行情依据。</p>
+				<FillObservationDetails observation={o.fill_observation} />
 			)}
 			<details open={expanded || undefined}>
 				<summary>时间与交易计划</summary>

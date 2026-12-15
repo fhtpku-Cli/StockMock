@@ -9,6 +9,7 @@ import {
 	quantityUnit,
 } from "../src/analysis";
 import { changeDisplay } from "../src/marketView";
+import { Reviews } from "../src/Reviews";
 import { ReviewEntry } from "../src/ReviewEntry";
 import type { Instrument, Quote } from "../src/schema";
 import { showPlans } from "../src/usePlanVisibility";
@@ -142,4 +143,47 @@ test("延迟说明将美股市场时间转为成交北京时间，保留撤单�
 	expect(reason).toContain("22:35");
 	expect(reason).toContain("撤单未生效");
 	expect(reason).not.toContain("09:35");
+});
+
+test.each([0, 2])("复盘列表有 %i 条记录时按需标一次北京时间", (total) => {
+	const client = new QueryClient();
+	try {
+		const items = Array.from({ length: total }, (_, i) => ({
+			id: String(i),
+			subject_type: "order",
+			symbol: "TEST",
+			review_state: "pending",
+			order_count: 1,
+			filled_count: 1,
+			latest_record_at: "2026-12-15T07:00:00Z",
+			update_reasons: [],
+		}));
+		client.setQueryData(["reviews", "current", "review_state=todo", 0], {
+			pages: [
+				{
+					items,
+					total,
+					round_id: "r",
+					counts: { pending: total, needs_update: 0, reviewed: 0, not_due: 0 },
+				},
+			],
+			pageParams: [{ cursor: "", roundId: "" }],
+		});
+		const html = renderToStaticMarkup(
+			createElement(
+				QueryClientProvider,
+				{ client },
+				createElement(Reviews, {}),
+			),
+		);
+		expect(html.match(/以下均为北京时间/g) ?? []).toHaveLength(total ? 1 : 0);
+		expect(html.match(/最近记录 12\/15 15:00/g) ?? []).toHaveLength(total);
+		expect(html).not.toContain("15:00（北京时间）");
+		if (total)
+			expect(html.indexOf("以下均为北京时间")).toBeLessThan(
+				html.indexOf('class="review-card"'),
+			);
+	} finally {
+		client.clear();
+	}
 });

@@ -78,7 +78,11 @@ export function Detail({
 					{quote.data.is_stale && (
 						<p className="notice">报价已过期，以下为上次报价。</p>
 					)}
-					<div className="quote-price">
+					<div
+						className={
+							quote.data.is_stale ? "quote-price stale" : "quote-price"
+						}
+					>
 						{price(
 							quote.data.price,
 							quote.data.currency,

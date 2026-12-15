@@ -4,7 +4,7 @@ import { z } from "zod";
 import { api, errorMessage } from "./api";
 import { CsvDownload } from "./CsvDownload";
 import { fillObservationNotice } from "./FillObservationDetails";
-import { OrderRecord } from "./OrderRecord";
+import { orderGroup, OrderRecord } from "./OrderRecord";
 import { clearPendingOrder, planCreatedWithOrder } from "./pendingOrder";
 import {
 	initialRecordFilter,
@@ -98,10 +98,7 @@ export function Orders({
 	const orders = query.data?.filter(
 		(o) =>
 			recordMatches(o.created_at, o.currency, recordFilter) &&
-			(filter === "all" ||
-				(filter === "active"
-					? o.status === "accepted" || o.status === "cancel_pending"
-					: o.status === filter)),
+			(filter === "all" || orderGroup[o.status] === filter),
 	);
 	return (
 		<div className="stack">
@@ -147,7 +144,7 @@ export function Orders({
 						{ id: "all", label: "全部" },
 						{ id: "active", label: "进行中" },
 						{ id: "filled", label: "已成交" },
-						{ id: "cancelled", label: "已撤单" },
+						{ id: "unfilled", label: "未成交结束" },
 					].map((f) => (
 						<button
 							type="button"

@@ -22,7 +22,7 @@ export function FillObservationDetails({
 	readonly observation: FillObservation | null | undefined;
 }) {
 	if (!observation)
-		return <p className="footnote">历史记录未保存完整行情依据。</p>;
+		return <p className="footnote">当时的行情记录不全，无法核对成交价。</p>;
 	return (
 		<>
 			<dl className="summary-list">

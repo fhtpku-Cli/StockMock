@@ -316,3 +316,66 @@ test.each([
 		}
 	},
 );
+
+test.each([
+	[1000, 0, "", false],
+	[600, 0, "可卖 600 / 1,000", false],
+	[0, 0, "暂不可卖", false],
+	[600, 200, "可卖 600 / 1,000", true],
+] as const)(
+	"手机持仓收起时显示实际可卖限制，可卖 %i、占用 %i",
+	(sellable, reserved, hint, occupied) => {
+		const html = renderPositions([
+			{ ...position("AAPL", "available"), quantity: 1000, sellable, reserved },
+		]);
+		const action =
+			html.match(/<td class="position-more">(.*?)<\/td>/)?.[1] ?? "";
+		expect(action).toContain('aria-expanded="false"');
+		if (hint) expect(action).toContain(hint);
+		else expect(action).not.toMatch(/暂不可卖| · 可卖 /);
+		expect(action.includes("有卖单占用")).toBe(occupied);
+	},
+);
+
+test.each([true, false])(
+	"详情报价过期 %p 时仅弱化旧值，保留价格和涨跌",
+	(is_stale) => {
+		const client = new QueryClient();
+		try {
+			client.setQueryData(["quote", instrument.symbol], {
+				symbol: instrument.symbol,
+				currency: "USD",
+				price: "101.00",
+				market_time: "2026-10-30T20:00:00Z",
+				retrieved_at: "2026-10-30T20:00:00Z",
+				source: "受控数据",
+				status: "reference",
+				message: "",
+				is_stale,
+				change_status: "available",
+				change: "1",
+				change_percent: "1",
+				change_day: "2026-10-30",
+			} satisfies Quote);
+			const html = renderToStaticMarkup(
+				createElement(
+					QueryClientProvider,
+					{ client },
+					createElement(Detail, {
+						instrument,
+						onClose: () => {},
+						onTrade: () => {},
+						onLocateOrder: () => {},
+					}),
+				),
+			);
+			expect(html.includes("报价已过期")).toBe(is_stale);
+			expect(html).toContain(
+				`<div class="quote-price${is_stale ? " stale" : ""}">US$101.00</div><small class="change-line up"`,
+			);
+			expect(html).toContain("+1.00%");
+		} finally {
+			client.clear();
+		}
+	},
+);
