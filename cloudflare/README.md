@@ -57,6 +57,8 @@ backend/.venv/bin/python scripts/cloud_backup.py collect "$SITE_URL" "$PRIVATE_B
 
 `download` 和 `collect` 从进程环境读取导出密钥。`collect` 只在专用私有目录管理其命名的副本，成功下载、重建和校验后保留最新 10 份。正式切换时另用项目原有 `scripts/backup.py create` 保存正式数据库、配置、密码、源码与静态资源的成套包。
 
+每周账号外备份由 `scripts/cloud_backup_weekly.py` 完成：`install` 安装每周日 10:17 的 launchd 任务，`run` 下载并核对副本，存放在 `~/Library/Application Support/StockMock/cloud-weekly/`，详见 `outputs/云端运维补强实施与验收.md`。
+
 **时间点恢复。** 先在 Worker 部署配置设置 `HOLD_WRITES=1`，验证业务请求返回 503，再执行平台恢复。此开关位于被回拨的数据库之外，闹钟和 Cron 也会检查。在恢复目标实例上调用 `/_maintenance/enable`，撤销历史会话并使当时配置的导入密钥失效。撤下该密钥，确认数据库仍处于维护状态，再解除外部停写。在维护状态登录，通过 `GET /api/rounds` 取得当前轮次，再以 `GET /api/rounds/{round_id}` 核对余额、最近委托并逐表比对。全部核对通过后才开放写入。
 
 **正式副本演练。** `--site rehearsal` 生成随机命名的私有账本，关闭持久日志、移除 R2 绑定并关闭每日导出。将已验收的测试入口临时绑定此命名空间，在导入前用合成数据核对归属。演练结束后先停写再清除本次创建的 Worker 和命名空间，回读账号资源清单，检查测试桶与临时文件。生产切换须在休市且无活动委托时进行，全程保持一个写入方。上云或回退时均在开放目标前核对 12 张表、5 个索引、最后委托和各币种余额。
