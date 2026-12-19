@@ -1,3 +1,4 @@
+import { usePlanVisibility } from "./usePlanVisibility";
 import { useMutation } from "@tanstack/react-query";
 import { api, errorMessage } from "./api";
 import { Pagination } from "./Pagination";
@@ -21,6 +22,7 @@ export function PlanPicker({
 	readonly selected: Plan | null;
 	readonly onSelect: (plan: Plan | null) => void;
 }) {
+	const visibility = usePlanVisibility();
 	const plans = usePages(
 		["plans", "order", symbol],
 		`plans?symbol=${encodeURIComponent(symbol)}`,
@@ -53,6 +55,14 @@ export function PlanPicker({
 	);
 	if (selected) availableById.set(selected.id, selected);
 	const available = [...availableById.values()];
+	if (
+		!visibility.visible &&
+		!visibility.error &&
+		!selected &&
+		!available.length &&
+		!plans.isError
+	)
+		return null;
 	return (
 		<div className="field">
 			<label htmlFor="order-plan">

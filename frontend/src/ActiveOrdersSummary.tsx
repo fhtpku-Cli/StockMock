@@ -13,15 +13,12 @@ export function ActiveOrdersSummary({
 	const total = value
 		? value.accepted_count + value.cancel_pending_count
 		: null;
+	if (total === 0) return null;
 	return (
 		<Panel
 			className="active-orders-summary"
 			title={
-				total === null
-					? "委托摘要暂不可用"
-					: total === 0
-						? "暂无进行中委托"
-						: `进行中委托${number(total)}笔`
+				total === null ? "委托摘要暂不可用" : `进行中委托${number(total)}笔`
 			}
 			action={
 				<button type="button" className="text-button" onClick={onOrders}>

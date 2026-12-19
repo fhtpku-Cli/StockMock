@@ -45,9 +45,7 @@
 	.security-main small {
 		font-size: 12px;
 	}
-	.security-row > .badge {
-		font-size: 12px;
-	}
+
 	.watch-grid {
 		grid-template-columns: 1fr 1fr;
 		gap: 12px;

@@ -122,7 +122,9 @@ describe("成交观察依据", () => {
 	it("旧成交的缺字段和null均显示历史缺失，不补造取得时间", () => {
 		for (const extra of [{}, { fill_observation: null }]) {
 			const html = renderOrder(extra);
-			expect(html).toContain("历史记录未保存完整行情依据");
+			expect(html.split("当时的行情记录不全，无法核对成交价。")).toHaveLength(
+				2,
+			);
 			expect(html).not.toContain("取得时间（北京时间）");
 		}
 	});
@@ -139,7 +141,7 @@ describe("成交观察依据", () => {
 			});
 			expect(html).not.toContain("按当时取得的行情成交");
 			expect(html).not.toContain("受控成交来源");
-			expect(html).not.toContain("历史记录未保存完整行情依据");
+			expect(html).not.toContain("当时的行情记录不全");
 		}
 	});
 	it("复盘只在成交事件显示依据，即使早期事实误带快照也不展示", () => {

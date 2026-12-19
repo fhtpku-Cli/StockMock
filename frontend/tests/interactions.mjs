@@ -43,6 +43,7 @@ try {
 	await page.getByRole("button", { name: "进入我的空间" }).click();
 	await page.getByRole("heading", { name: "资产概览" }).waitFor();
 	await page.getByRole("button", { name: "自选", exact: true }).click();
+	await page.getByRole("button", { name: "浏览全部", exact: true }).click();
 	await page
 		.getByRole("button", { name: "添加自选 苹果", exact: true })
 		.click();

@@ -1,3 +1,4 @@
+import { usePlanCount } from "./usePlanVisibility";
 import { useSecurityPrice } from "./InstrumentCatalog";
 import {
 	useInfiniteQuery,
@@ -30,6 +31,7 @@ export function Alerts({
 	readonly symbolError?: SymbolError;
 	readonly onReviewOpen?: () => void;
 }) {
+	const plans = usePlanCount(compact);
 	const [selectedAlert, setSelectedAlert] = useState<z.infer<
 		typeof alertSchema
 	> | null>(null);
@@ -74,7 +76,7 @@ export function Alerts({
 		!read.isError &&
 		!selectedAlert
 	)
-		return (
+		return plans.data?.total === 0 && !plans.isError ? null : (
 			<section className="panel alerts-empty">
 				<div className="section-heading">
 					<h2>计划提示 · 0 条未读</h2>

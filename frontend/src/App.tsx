@@ -1,8 +1,4 @@
-import {
-	ArrowClockwise,
-	GearSix,
-	MagnifyingGlass,
-} from "@phosphor-icons/react";
+import { ArrowClockwise, GearSix } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	type Dispatch,
@@ -273,10 +269,6 @@ export function App() {
 						我的空间 <span>/</span> {current.label}
 					</div>
 					<div className="top-actions">
-						<span className="session-label">
-							<span />
-							私人练习中
-						</span>
 						<button
 							type="button"
 							className="icon-button"
@@ -301,16 +293,6 @@ export function App() {
 							<h1>{page === "assets" ? "资产概览" : current.label}</h1>
 							<p>{current.subtitle}</p>
 						</div>
-						{page === "assets" && (
-							<button
-								type="button"
-								className="button"
-								onClick={() => navigate("watchlist")}
-							>
-								<MagnifyingGlass size={18} />
-								发现标的
-							</button>
-						)}
 					</div>
 					{session.isError && (
 						<ErrorNotice
@@ -333,6 +315,7 @@ export function App() {
 					<div className="page-view">
 						{page === "assets" && (
 							<PortfolioView
+								onReviews={() => navigate("journal")}
 								onOrders={() => openOrders("active")}
 								onLocateOrder={locateOrder}
 								onExplore={() => navigate("watchlist")}

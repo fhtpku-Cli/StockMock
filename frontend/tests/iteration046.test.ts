@@ -120,15 +120,14 @@ describe("0.4.6 数量与时间的实际组件输出", () => {
 		expect(html).not.toContain("暂无进行中委托");
 		expect(html).toContain("查看进行中委托");
 	});
-	test("真实零摘要仍有进行中入口", () => {
+	test("真实零摘要不渲染空卡片", () => {
 		const html = renderToStaticMarkup(
 			createElement(ActiveOrdersSummary, {
 				value: { accepted_count: 0, cancel_pending_count: 0 },
 				onOrders: () => {},
 			}),
 		);
-		expect(html).toContain("暂无进行中委托");
-		expect(html).toContain("查看进行中委托");
+		expect(html).toBe("");
 	});
 	test("摘要合并两种活动状态而不丢撤单待确认", () => {
 		const html = renderToStaticMarkup(

@@ -1,3 +1,4 @@
+import { currencyName } from "./analysis";
 import type { z } from "zod";
 import { fullTime, money, price, sourceName, time } from "./api";
 import { CandidateInterval } from "./CandidateInterval";
@@ -10,6 +11,7 @@ export function TradePreview({
 	side,
 	orderType,
 	quantity,
+	unit = "股 / 份",
 }: {
 	readonly tickSize?: string | undefined;
 	readonly preview: z.infer<typeof previewSchema>;
@@ -17,6 +19,7 @@ export function TradePreview({
 	readonly side: "buy" | "sell";
 	readonly orderType?: "limit" | "market";
 	readonly quantity: number;
+	readonly unit?: string;
 }) {
 	const impact = preview.position_impact;
 	const hasReference =
@@ -53,7 +56,9 @@ export function TradePreview({
 				{side === "sell" ? (
 					<div>
 						<dt>占用持仓</dt>
-						<dd>{quantity} 股 / 份（撤单确认前不可再卖）</dd>
+						<dd>
+							{quantity} {unit}（撤单确认前不可再卖）
+						</dd>
 					</div>
 				) : (
 					<>
@@ -71,7 +76,7 @@ export function TradePreview({
 					<div>
 						<dt>换汇参考</dt>
 						<dd>
-							1 {currency} = {fxRate(preview.fx_rate)} CNY ·{" "}
+							1 {currencyName(currency)} = {fxRate(preview.fx_rate)} 人民币 ·{" "}
 							{sourceName(preview.fx_source)} · {fxDate(preview.fx_time)}
 						</dd>
 					</div>
@@ -127,12 +132,14 @@ export function TradePreview({
 							)}
 							{impact.reserved_foreign_percent !== null && (
 								<p>
-									本单占用外币约为 {currency} 可用资金的{" "}
+									本单占用外币约为{currencyName(currency)}可用资金的{" "}
 									{impact.reserved_foreign_percent}%
 								</p>
 							)}
 							{impact.remaining_quantity !== null && (
-								<p>卖出后剩余 {impact.remaining_quantity} 股 / 份</p>
+								<p>
+									卖出后剩余 {impact.remaining_quantity} {unit}
+								</p>
 							)}
 						</>
 					)}

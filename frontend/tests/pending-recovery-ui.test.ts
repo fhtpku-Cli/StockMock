@@ -4,7 +4,7 @@ import { chromium, expect as expectPage } from "@playwright/test";
 import { PENDING_ORDER_KEY, type Submission } from "../src/pendingOrder";
 
 test("刷新和重登只核对结果，明确重试才发送原委托", async () => {
-	const entry = new URL("../src/main.tsx", import.meta.url).pathname;
+	const entry = Bun.fileURLToPath(new URL("../src/main.tsx", import.meta.url));
 	const build = await Bun.build({
 		entrypoints: [entry],
 		target: "browser",

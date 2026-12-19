@@ -22,9 +22,14 @@ const sourceNames = new Map([
 export function sourceName(source: string | null | undefined) {
 	return source ? (sourceNames.get(source) ?? source) : "来源未记录";
 }
-export function orderReason(reason: string) {
+export function orderReason(reason: string, filledAt?: string | null) {
 	return reason
 		.replace(/^按有效市场样本整笔成交；不模拟盘口排队(?:；|$)/, "")
+		.replace(
+			/后台延迟处理，按市场时间 (\d{2}:\d{2}) 的完整区间成交/g,
+			(_, clock: string) =>
+				`系统稍晚处理，按 ${filledAt ? fullTime(filledAt).slice(11, 16) : `当地时间 ${clock}`} 的行情成交`,
+		)
 		.replaceAll("有效市场样本", "有效行情");
 }
 export const SESSION_EXPIRED = "stockmock:session-expired";

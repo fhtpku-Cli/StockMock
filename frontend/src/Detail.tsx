@@ -1,3 +1,5 @@
+import { currencyName, marketName, quantityUnit } from "./analysis";
+import { usePlanVisibility } from "./usePlanVisibility";
 import { useQuery } from "@tanstack/react-query";
 import { Alerts } from "./Alerts";
 import { api, errorMessage, money, price, time } from "./api";
@@ -32,6 +34,8 @@ export function Detail({
 	readonly onLocateOrder: (orderId: string) => void;
 }) {
 	const online = useOnline();
+	const plans = usePlanVisibility();
+	const unit = quantityUnit(instrument.kind);
 	const { toggle, contains, pending } = useWatchlist();
 	const { quote, portfolio } = useTradeReference(instrument.symbol);
 	const position = portfolio.data?.positions.find(
@@ -55,7 +59,8 @@ export function Detail({
 		<Modal title={instrument.name} onClose={onClose} wide>
 			<div className="detail-meta">
 				<span>
-					{instrument.symbol} · {instrument.market} · {instrument.currency}
+					{instrument.symbol} · {marketName(instrument.market)} ·{" "}
+					{currencyName(instrument.currency)}
 				</span>
 				<Badge tone={instrument.tradable ? "good" : "warn"}>
 					{tradingLabel(instrument)}
@@ -70,7 +75,14 @@ export function Detail({
 				/>
 			) : (
 				<>
-					<div className="quote-price">
+					{quote.data.is_stale && (
+						<p className="notice">报价已过期，以下为上次报价。</p>
+					)}
+					<div
+						className={
+							quote.data.is_stale ? "quote-price stale" : "quote-price"
+						}
+					>
 						{price(
 							quote.data.price,
 							quote.data.currency,
@@ -101,7 +113,7 @@ export function Detail({
 					: portfolio.isPending
 						? "正在读取…"
 						: position
-							? `${position.quantity} 股 / 份 · 可卖 ${position.sellable}`
+							? `${position.quantity} ${unit} · 可卖 ${position.sellable}`
 							: "暂无持仓"}
 				{portfolio.isSuccess && position && (
 					<>
@@ -152,11 +164,7 @@ export function Detail({
 					模拟卖出
 				</button>
 			</div>
-			<details className="detail-group">
-				<summary>行情与交易时段</summary>
-				{instrument.tradable && quote.data && (
-					<p className="footnote">{quoteNote(quote.data.message)}</p>
-				)}
+			<section className="detail-group">
 				<div className="section-heading">
 					<h3>历史收盘价</h3>
 					<span className="muted">日线</span>
@@ -179,18 +187,29 @@ export function Detail({
 						rows={history.data}
 					/>
 				)}
-				<MarketSession market={instrument.market} symbol={instrument.symbol} />
-			</details>
-			<details className="detail-group">
-				<summary>计划与提示</summary>
-				<Plans symbol={instrument.symbol} currency={instrument.currency} />
-				<Alerts symbol={instrument.symbol} />
-			</details>
+				<MarketSession
+					market={instrument.market}
+					symbol={instrument.symbol}
+					note={
+						instrument.tradable && quote.data
+							? quoteNote(quote.data.message)
+							: ""
+					}
+				/>
+			</section>
+			{(plans.visible || plans.error) && (
+				<details className="detail-group">
+					<summary>计划与提示</summary>
+					<Plans symbol={instrument.symbol} currency={instrument.currency} />
+					<Alerts symbol={instrument.symbol} />
+				</details>
+			)}
 			<details className="detail-group">
 				<summary>持仓记录</summary>
 				{position && (
 					<p className="footnote">
-						含费用的单位成本原值 {position.average_cost} {position.currency}
+						含费用的单位成本原值 {position.average_cost}{" "}
+						{currencyName(position.currency)}
 					</p>
 				)}
 				<Episodes
@@ -214,8 +233,8 @@ export function Detail({
 							<div>
 								<dt>买入数量规则</dt>
 								<dd>
-									{instrument.min_buy_quantity} 股 / 份起，每次递增{" "}
-									{instrument.quantity_step} 股 / 份
+									{instrument.min_buy_quantity} {unit}起，每次递增{" "}
+									{instrument.quantity_step} {unit}
 								</dd>
 							</div>
 						)}
@@ -224,7 +243,7 @@ export function Detail({
 						<dd>
 							{instrument.lot_size === null
 								? "待核验"
-								: `${instrument.lot_size} 股 / 份`}
+								: `${instrument.lot_size} ${unit}`}
 						</dd>
 					</div>
 					<div>
@@ -232,7 +251,7 @@ export function Detail({
 						<dd>
 							{tickSize === null
 								? "待核验"
-								: `${tickSize} ${instrument.currency}`}
+								: `${tickSize} ${currencyName(instrument.currency)}`}
 							{instrument.tick_rule === "HK" ? "（随价格区间变化）" : ""}
 						</dd>
 					</div>

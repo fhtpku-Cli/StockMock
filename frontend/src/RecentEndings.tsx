@@ -42,6 +42,7 @@ export function RecentEndings({
 		if (open && query.data) markEndingsSeen(roundId, query.data.items);
 	}, [open, query.data, roundId]);
 
+	if (query.isSuccess && items.length === 0) return null;
 	const title = query.isPending
 		? "正在读取最近结束的委托"
 		: !query.data
@@ -83,7 +84,7 @@ export function RecentEndings({
 						<ul className="recent-endings-list">
 							{items.map((item) => {
 								const changes = endingChanges(item);
-								const reason = orderReason(item.status_reason);
+								const reason = orderReason(item.status_reason, item.filled_at);
 								return (
 									<li key={item.order_id} data-ending-id={item.order_id}>
 										<div className="recent-ending-top">

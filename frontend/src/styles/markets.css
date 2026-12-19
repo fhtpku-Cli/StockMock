@@ -166,13 +166,6 @@
 	border-radius: 8px;
 	overflow-wrap: anywhere;
 }
-.market-session-heading {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-	flex-wrap: wrap;
-}
 .market-session p {
 	line-height: 1.7;
 }
@@ -185,4 +178,32 @@
 
 .order-direction.sell {
 	color: var(--sell-direction);
+}
+
+@media (min-width: 1050px) {
+	.order-list .order-row {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		column-gap: var(--s5);
+		align-items: center;
+	}
+	.order-list .order-row > * {
+		grid-column: 1;
+	}
+	.order-list .order-row > .order-actions {
+		grid-column: 2;
+		grid-row: 1 / 3;
+	}
+	.order-list .order-row > details[open] {
+		grid-column: 1 / -1;
+	}
+}
+@media (max-width: 540px) {
+	.segmented[aria-label="筛选委托"] {
+		width: 100%;
+	}
+	.segmented[aria-label="筛选委托"] button {
+		flex: 1 0 auto;
+		padding-inline: 4px;
+	}
 }
