@@ -36,6 +36,14 @@ bun run test && bun run build
 - **默认放行**：方案确认后，在隔离分支/worktree 内自主完成开发、测试、文档与独立审查；跨 Agent 交接统一维护根目录 `CURRENT_TASK.md`。
 - **必须本人确认**：向 `main` 合并或推送新功能、调整生产配置、重新部署、切换或恢复旧 Mac 服务、正式账户备份或数据变更、外部付费/开通账号/公开部署、启动已暂缓范围（港股交易、朋友、多账户、自动交易）。
 
+### 主分支更新后的固定收尾流程
+
+每次获准合并或推送到 GitHub `main` 后，由交付人完成以下步骤。即使在独立工作区开发，也要同步第 1 节指定的本机主目录。
+
+1. 在主目录执行 `git fetch origin main`，确认 GitHub 上最终的 `main` 提交已通过全部 CI 检查。
+2. 用 `git status -sb` 确认主目录当前分支为 `main`、工作区干净且无本地独有提交，再执行 `git merge --ff-only origin/main`。如有未提交改动、分支分叉或无法快进，保留现场并说明原因，禁止强制覆盖。
+3. 用 `git rev-parse HEAD` 和 `git ls-remote origin refs/heads/main` 核对本机与 GitHub 的提交号，再检查工作区状态。若远端又有更新，对最新提交重复上述步骤。交付时报告提交号、CI 结果和主目录同步状态。
+
 ## 5. 核心文档入口
 
 - 项目概览与功能说明：[README.md](README.md)
