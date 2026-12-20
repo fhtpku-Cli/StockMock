@@ -7,6 +7,7 @@ export interface LedgerEnv {
   PAPER_PASSWORD: string;
   STOCKMOCK_MAINTENANCE_KEY?: string;
   STOCKMOCK_BACKUP_KEY?: string;
+  STOCKMOCK_SUMMARY_KEY?: string;
   STOCKMOCK_IMPORT_KEY?: string;
   DAILY_BACKUP?: string;
   BACKUP_PREFIX?: string;

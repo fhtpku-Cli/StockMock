@@ -1,6 +1,6 @@
 import { DomainError } from "../errors";
 import { quoteChange } from "../market/change";
-import { isOpen, sessionOnOrBefore } from "../market/calendar";
+import { isOpen, projectMarket, sessionOnOrBefore } from "../market/calendar";
 import type { Quote, FxRate } from "../market/parsers";
 import type { ValuedState } from "../trading/preview";
 import type { Currency, LedgerState } from "../state";
@@ -168,14 +168,15 @@ async function value(state: LedgerState, actions: Action[], ctx: AssetContext, n
         rates[c] ? toCny(amounts[c], rates[c]!) : new D(amounts[c]).isZero() ? "0" : null,
       ),
     );
-  async function position(item: Item) {
+  async function position(item: Item, fetched: PromiseSettledResult<Quote>) {
     const symbol = item.symbol,
       lots = state.lots.filter((l) => l.symbol === symbol),
       quantity = lots.reduce((a, l) => a + l.quantity, 0),
       cost = total(lots.map((l) => l.cost));
     let quote: Quote | null = null;
     try {
-      const q = await ctx.market.quote(symbol);
+      if (fetched.status === "rejected") throw fetched.reason;
+      const q = fetched.value;
       price_times[symbol] = q.market_time;
       if (q.symbol !== symbol || q.currency !== item.currency || !new D(q.price).gt(0)) {
         missing = true;
@@ -233,7 +234,12 @@ async function value(state: LedgerState, actions: Action[], ctx: AssetContext, n
     };
   }
   const positions: Awaited<ReturnType<typeof position>>[] = [];
-  for (const item of items) positions.push(await position(item));
+  // 报价并发获取，仍按原标的顺序处理，保持快照中的问题与时间顺序。
+  for (let i = 0; i < items.length; i += 4) {
+    const batch = items.slice(i, i + 4);
+    const quotes = await Promise.allSettled(batch.map(async (item) => ctx.market.quote(item.symbol)));
+    for (const [index, item] of batch.entries()) positions.push(await position(item, quotes[index]));
+  }
   const cashValue = converted(state.cash),
     receivables = converted(recv),
     held = completeSum(positions.map((p) => p.market_value_cny));
@@ -348,4 +354,58 @@ export async function portfolio(store: LedgerStore, ctx: AssetContext, now: stri
     }
   }
   throw new DomainError("valuation_changed", "账户正在变化，请刷新重试", 409);
+}
+
+function summaryState(store: LedgerStore, now: string) {
+  const day = dateInBeijing(now);
+  return store.snapshot((c) => {
+    const [round] = c.all<{ id: string; data: string }>("SELECT id,data FROM rounds WHERE active=1");
+    const actions = c.all("SELECT data FROM adjustments WHERE round_id=? ORDER BY id", round.id);
+    const baseline = c.all("SELECT data FROM snapshots WHERE round_id=? AND day=?", round.id, day);
+    return JSON.stringify([round.data, actions, day, baseline]);
+  });
+}
+
+const utcSeconds = (at: string) => new Date(at).toISOString().slice(0, 19) + "Z";
+function summarize(store: LedgerStore, view: Awaited<ReturnType<typeof readValuation>>, now: string) {
+  const { result, status } = view;
+  const { positions, total_assets_cny, pnl_cny } = result;
+  const daily = dailyChange(store, result.round_id, now, total_assets_cny);
+  const phases = [...new Set(positions.map((p) => p.market))].map((m) => projectMarket(m, now).phase);
+  const oldest = positions.reduce<string | null>((old, { price_time }) =>
+    price_time && (!old || micros(price_time) < micros(old)) ? price_time : old, null);
+  return {
+    currency: "CNY",
+    total_assets_cny,
+    daily_change_cny: daily?.amount_cny ?? null,
+    daily_change_pct: daily?.percent ?? null,
+    daily_change_since: daily ? utcSeconds(daily.since) : null,
+    pnl_cny,
+    pnl_pct: pnl_cny === null ? null : new D(pnl_cny).times(100).div(result.initial_capital).toFixed(2),
+    position_count: positions.length,
+    valuation_status: status,
+    market_status: !phases.length ? null : phases.includes("supported") ? "open"
+      : phases.includes("unknown") ? "unknown" : "closed",
+    as_of: status === "complete" && oldest ? utcSeconds(oldest) : null,
+    sampled_at: utcSeconds(now),
+  } as const;
+}
+
+const summaries = new WeakMap<LedgerStore, { state: string; at: number; data: ReturnType<typeof summarize> }>();
+export async function summary(store: LedgerStore, ctx: AssetContext, now: string) {
+  const at = micros(now);
+  let state = summaryState(store, now);
+  const cached = summaries.get(store);
+  if (cached?.state === state && at >= cached.at && at - cached.at < 60_000_000) return cached.data;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const view = await readValuation(store, ctx, now, false);
+    const current = summaryState(store, now);
+    if (current === state) {
+      const data = summarize(store, view, now);
+      summaries.set(store, { state, at, data });
+      return data;
+    }
+    state = current;
+  }
+  throw new DomainError("valuation_busy", "账户正在变化，请稍后重试", 503);
 }

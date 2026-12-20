@@ -7,6 +7,7 @@ import { capture } from "./sampling";
 import { ledgerPage } from "./cash";
 import { saveSetting } from "../maintenance";
 import { heartbeat } from "./health";
+import { summary } from "./portfolio";
 
 function isolated() {
   const db = new Database(":memory:");
@@ -37,6 +38,122 @@ function isolated() {
   }
   return { store, now, context, request };
 }
+
+test("摘要空仓无行情时间，首个完整快照、资产变更和新轮次立即使缓存失效", async () => {
+  const { store, now, context, request } = isolated();
+  const first = await summary(store, context, now);
+  expect(first).toEqual({
+    currency: "CNY", total_assets_cny: "1000000.00", daily_change_cny: null, daily_change_pct: null,
+    daily_change_since: null, pnl_cny: "0.00", pnl_pct: "0.00", position_count: 0,
+    valuation_status: "complete", market_status: null, as_of: null, sampled_at: now,
+  });
+  expect(await request("/api/snapshots")).toEqual([]);
+  await capture(store, context, now, () => now);
+  expect((await summary(store, context, now)).daily_change_since).toBe(now);
+  store.atomic((c) => {
+    const state = c.state();
+    state.cash.CNY = "999000.00";
+    c.save(state);
+  });
+  expect(await summary(store, context, now)).toMatchObject({
+    daily_change_cny: "-1000.00", daily_change_pct: "-0.10", daily_change_since: now,
+    pnl_cny: "-1000.00", pnl_pct: "-0.10",
+  });
+  await request("/api/rounds/reset", { request_id: "summary-new-round", confirmation: "重新开始" });
+  expect(await summary(store, context, now)).toEqual(first);
+});
+
+function holdings(symbols: string[]) {
+  const { store, now, context } = isolated();
+  store.atomic((c) => {
+    const state = c.state();
+    for (const symbol of symbols) state.lots.push({ symbol, quantity: 100, cost: "1000.00", sellable_at: now });
+    c.save(state);
+  });
+  return { store, now, context };
+}
+
+function price(symbol: string, time: string) {
+  return {
+    symbol, currency: market.resolveRule(symbol).currency, price: "10.00", source: "test",
+    market_time: time, retrieved_at: time, volume: null, interval_start: null, tradable: false,
+  };
+}
+
+test("跨市场摘要并发按标的去重，只用最早报价，跳过展示行情，满一分钟重新采样", async () => {
+  const { store, now, context } = holdings(["AAPL", "0700.HK", "0700.HK"]);
+  let requests = 0, active = 0, peak = 0, displays = 0;
+  const ctx = {
+    ...context,
+    display: { async quoteReference() { displays++; throw Error("不应请求"); } },
+    market: {
+      async fxRates() {
+        return (["USD", "HKD"] as const).map((currency) => ({
+          currency, cny_per_unit: currency === "USD" ? "7" : "0.9",
+          market_time: "2026-11-24T00:00:00Z", retrieved_at: now, source: "test",
+        }));
+      },
+      async quote(symbol: string) {
+        requests++;
+        peak = Math.max(peak, ++active);
+        await Promise.resolve();
+        active--;
+        return price(symbol, symbol === "AAPL" ? "2026-11-24T21:00:00.123Z" : now);
+      },
+    },
+  };
+  const result = await summary(store, ctx, now);
+  expect(result).toMatchObject({
+    total_assets_cny: "1008800.00", pnl_cny: "8800.00", pnl_pct: "0.88",
+    position_count: 2, market_status: "open", valuation_status: "complete", as_of: "2026-11-24T21:00:00Z",
+  });
+  expect(JSON.stringify(result)).not.toMatch(/AAPL|0700|composition|price_times|issues|warnings|round_id|cash|orders|symbol/i);
+  expect(peak).toBe(2);
+  expect(await summary(store, ctx, "2026-11-25T02:00:59.999Z")).toEqual(result);
+  expect(requests).toBe(2);
+  expect((await summary(store, ctx, "2026-11-25T02:01:00Z")).sampled_at).toBe("2026-11-25T02:01:00Z");
+  expect(requests).toBe(4);
+  expect(displays).toBe(0);
+});
+
+test("休市用收盘价，过期时金额全部置空，缺价优先且不泄露异常与代码", async () => {
+  const { store, context } = holdings(["000001.SZ", "510300.SS"]);
+  const ctx = { ...context, market: { ...context.market, quote: async (symbol: string) =>
+    price(symbol, "2026-11-25T07:00:00Z") } };
+  expect(await summary(store, ctx, "2026-11-25T09:00:00Z")).toMatchObject({
+    market_status: "closed", valuation_status: "complete", as_of: "2026-11-25T07:00:00Z",
+  });
+  for (const status of ["stale", "missing"]) {
+    if (status === "missing") ctx.market.quote = async (symbol) => {
+      if (symbol === "000001.SZ") throw Error("上游异常 " + symbol);
+      return price(symbol, "2026-11-25T07:00:00Z");
+    };
+    const result = await summary(store, ctx, status === "stale" ? "2026-11-26T02:00:00Z" : "2026-11-26T02:01:00Z");
+    expect(result).toMatchObject({
+      position_count: 2, valuation_status: status, market_status: "open", as_of: null,
+      total_assets_cny: null, daily_change_cny: null, daily_change_pct: null, daily_change_since: null,
+      pnl_cny: null, pnl_pct: null,
+    });
+    expect(JSON.stringify(result)).not.toMatch(/000001|510300|上游异常|warnings|issues|price_times/);
+  }
+  expect((await summary(store, ctx, "2099-01-01T00:00:00Z")).market_status).toBe("unknown");
+});
+
+test("估值期间连续三次账户变动返回繁忙，不缓存冲突结果", async () => {
+  const { store, context, now } = holdings(["000001.SZ"]);
+  let attempts = 0;
+  const ctx = { ...context, market: { ...context.market, async quote(symbol: string) {
+    store.atomic((c) => {
+      const state = c.state();
+      state.cash.CNY = String(++attempts);
+      c.save(state);
+    });
+    return price(symbol, now);
+  } } };
+  await expect(summary(store, ctx, now)).rejects.toMatchObject({ code: "valuation_busy", status: 503 });
+  expect(attempts).toBe(3);
+  expect((await summary(store, context, now)).valuation_status).toBe("missing");
+});
 
 test("健康检查与公开心跳按北京时间 04:00 判断备份，跨年时仍要求昨天已完成", async () => {
   const { store, context, request } = isolated();
