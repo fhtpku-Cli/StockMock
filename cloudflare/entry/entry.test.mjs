@@ -5,6 +5,26 @@ import worker from "./index.mjs";
 const BUSINESS_BODY_LIMIT = 128 * 1024;
 
 const origin = "https://paper.example";
+test("摘要 RPC 抛错只记录事件与异常类型，返回固定 503 和安全头", async (t) => {
+  const errors = t.mock.method(console, "error", () => {});
+  const env = environment();
+  env.LEDGER.getByName = () => ({
+    async summary() { throw new TypeError("上游私有报文"); },
+  });
+  const response = await worker.fetch(new Request(origin + "/api/summary", {
+    headers: { "CF-Connecting-IP": "192.0.2.1" },
+  }), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: "valuation_busy" });
+  assert.equal(response.headers.get("Content-Type"), "application/json; charset=utf-8");
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(response.headers.get("X-Frame-Options"), "DENY");
+  assert.deepEqual(errors.mock.calls.map((call) => call.arguments), [
+    [JSON.stringify({ event: "summary_rpc_failed", error_type: "TypeError" })],
+  ]);
+});
+
 test("摘要先检查 HTTPS、来源主机、方法和平台 IP，拒绝时不访问账本", async () => {
   const env = environment();
   for (const [site, method, headers, status, error] of [

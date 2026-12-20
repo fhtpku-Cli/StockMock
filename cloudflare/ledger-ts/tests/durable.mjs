@@ -161,17 +161,70 @@ test("真实 SQLite 账本的维护、导入回滚、行号、鉴权和恢复", 
     await request("POST", "/api/auth/login", 401, JSON.stringify({ password: "incorrect" }));
   await request("POST", "/api/auth/login", 429, credentials);
   await mode("disable");
-  for (const invalid of [undefined, wrong.slice(0, 31), keys.PAPER_PASSWORD]) {
+  for (const invalid of [undefined, wrong.slice(0, 31), wrong + " invalid", keys.PAPER_PASSWORD]) {
     const bindings = { ...ledger.bindings, [summaryKey]: invalid };
     if (invalid === undefined) delete bindings[summaryKey];
     await runtime.setOptions(options(bindings));
     const gatewayWorker = await runtime.getWorker("gateway");
-    const response = await gatewayWorker.fetch("https://account.test/api/summary", {
-      headers: { Authorization: "Bearer " + (invalid ?? wrong), "CF-Connecting-IP": "192.0.2.9" },
-    });
-    assert.equal(response.status, 401);
-    assert.deepEqual(await response.json(), { error: "unauthorized" });
+    for (let i = 0; i < 15; i++) {
+      const response = await gatewayWorker.fetch("https://account.test/api/summary", {
+        headers: { Authorization: "Bearer " + (invalid ?? wrong), "CF-Connecting-IP": "192.0.2.9" },
+      });
+      assert.equal(response.status, 401);
+      assert.deepEqual(await response.json(), { error: "unauthorized" });
+    }
   }
+  await runtime.setOptions(options(ledger.bindings));
+  const restored = await runtime.getWorker("gateway");
+  for (let i = 1; i <= 11; i++) {
+    const response = await restored.fetch("https://account.test/api/summary", {
+      headers: { Authorization: "Bearer " + wrong, "CF-Connecting-IP": "192.0.2.9" },
+    });
+    assert.equal(response.status, i <= 10 ? 401 : 429);
+    await response.body?.cancel();
+  }
+});
+
+test("摘要读取异常只记录事件和类型，不向入口抛出账本内容", async (t) => {
+  const bundle = await build({
+    stdin: {
+      resolveDir: fileURLToPath(new URL("..", import.meta.url)),
+      contents: `
+        import { Ledger } from "./index.ts";
+        export class TestLedger extends Ledger {
+          async exercise() {
+            const sql = this.ctx.storage.sql;
+            sql.exec("INSERT INTO cloud_settings VALUES('mode','active')");
+            sql.exec("UPDATE rounds SET data='private malformed data' WHERE active=1");
+            const logs = [], original = console.error;
+            console.error = (...args) => logs.push(args);
+            try {
+              const result = await this.summary("Bearer " + this.env.STOCKMOCK_SUMMARY_KEY, "192.0.2.1");
+              return { result, logs };
+            } finally {
+              console.error = original;
+            }
+          }
+        }
+        export default { async fetch(r, env) {
+          return Response.json(await env.LEDGER.getByName("local").exercise());
+        } };
+      `,
+    },
+    bundle: true, format: "esm", external: ["cloudflare:workers"], write: false, target: "es2023",
+  });
+  const runtime = new Miniflare(convertV4MiniflareOptions({
+    modules: true, script: bundle.outputFiles[0].text, compatibilityDate: "2026-11-01",
+    bindings: { STOCKMOCK_SUMMARY_KEY: randomBytes(32).toString("hex") },
+    durableObjects: { LEDGER: { className: "TestLedger", useSQLite: true } },
+  }));
+  t.after(() => runtime.dispose());
+  const response = await runtime.dispatchFetch("https://account.test/");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    result: { error: "valuation_busy" },
+    logs: [[JSON.stringify({ event: "summary_failed", error_type: "SyntaxError" })]],
+  });
 });
 
 test("备份失败保留一分钟闹钟并记录时间，下一轮成功后清除，日志只含错误类型", async (t) => {

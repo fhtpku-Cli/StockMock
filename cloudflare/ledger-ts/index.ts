@@ -148,17 +148,20 @@ export class Ledger extends DurableObject<LedgerEnv> {
       const key = this.env.STOCKMOCK_SUMMARY_KEY;
       const { PAPER_PASSWORD, STOCKMOCK_MAINTENANCE_KEY, STOCKMOCK_BACKUP_KEY, STOCKMOCK_IMPORT_KEY } = this.env;
       if (!key || !/^[A-Za-z0-9._~+/-]+=*$/.test(key) || key.length < 32 ||
-          [PAPER_PASSWORD, STOCKMOCK_MAINTENANCE_KEY, STOCKMOCK_BACKUP_KEY, STOCKMOCK_IMPORT_KEY].includes(key) ||
-          !(await secretMatches(authHeader ?? "", "Bearer " + key))) {
+          [PAPER_PASSWORD, STOCKMOCK_MAINTENANCE_KEY, STOCKMOCK_BACKUP_KEY, STOCKMOCK_IMPORT_KEY].includes(key)) {
+        return { error: "unauthorized" };
+      }
+      if (!(await secretMatches(authHeader ?? "", "Bearer " + key))) {
         return this.failedSummaryAttempt(await digest("summary:" + clientIp));
       }
       if (!this.allowSummary(clientIp)) return { error: "summary_rate_limited", retryAfter: 60 };
-      try {
-        return await summary(this.store, this.app().viewContext(), new Date().toISOString());
-      } catch (error) {
-        if (error instanceof DomainError && error.code === "valuation_busy") return { error: error.code };
-        throw error;
+      return summary(this.store, this.app().viewContext(), new Date().toISOString());
+    }).catch((error: unknown) => {
+      if (!(error instanceof DomainError && error.code === "valuation_busy")) {
+        const error_type = error instanceof Error ? error.constructor.name : "Unknown";
+        console.error(JSON.stringify({ event: "summary_failed", error_type }));
       }
+      return { error: "valuation_busy" };
     });
   }
   async ensure_alarm() {

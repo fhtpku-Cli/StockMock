@@ -64,7 +64,14 @@ async function summary(request, env) {
   if (request.method !== "GET") return summaryJson({ error: "method_not_allowed" }, 405, { Allow: "GET" });
   const ip = request.headers.get("CF-Connecting-IP");
   if (!ip) return summaryJson({ error: "missing_client_ip" }, 503);
-  const result = await env.LEDGER.getByName("account").summary(request.headers.get("Authorization"), ip);
+  let result;
+  try {
+    result = await env.LEDGER.getByName("account").summary(request.headers.get("Authorization"), ip);
+  } catch (error) {
+    const error_type = error instanceof Error ? error.constructor.name : "Unknown";
+    console.error(JSON.stringify({ event: "summary_rpc_failed", error_type }));
+    return summaryJson({ error: "valuation_busy" }, 503);
+  }
   if (result.error === "unauthorized") return summaryJson({ error: "unauthorized" }, 401);
   if (result.error === "summary_rate_limited") {
     return summaryJson({ error: "summary_rate_limited" }, 429, { "Retry-After": result.retryAfter === 300 ? "300" : "60" });
