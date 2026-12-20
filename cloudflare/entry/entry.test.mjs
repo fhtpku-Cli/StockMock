@@ -5,6 +5,52 @@ import worker from "./index.mjs";
 const BUSINESS_BODY_LIMIT = 128 * 1024;
 
 const origin = "https://paper.example";
+test("摘要先检查 HTTPS、来源主机、方法和平台 IP，拒绝时不访问账本", async () => {
+  const env = environment();
+  for (const [site, method, headers, status, error] of [
+    ["http://paper.example", "GET", {}, 403, "https_required"],
+    ["https://other.example", "GET", {}, 403, "host_rejected"],
+    [origin, "GET", { Host: "other.example" }, 403, "host_rejected"],
+    [origin, "POST", { Origin: "https://other.example" }, 405, "method_not_allowed"],
+    [origin, "HEAD", {}, 405, "method_not_allowed"],
+    [origin, "OPTIONS", {}, 405, "method_not_allowed"],
+    [origin, "GET", { "X-Forwarded-For": "192.0.2.1" }, 503, "missing_client_ip"],
+  ]) {
+    const response = await worker.fetch(new Request(site + "/api/summary", { method, headers }), env);
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { error });
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    if (status === 405) assert.equal(response.headers.get("Allow"), "GET");
+  }
+  assert.deepEqual(env.calls, []);
+});
+
+test("摘要只传授权头和平台 IP，丢弃账本额外字段并禁止缓存", async () => {
+  const env = environment();
+  const expected = {
+    currency: "CNY", total_assets_cny: null, daily_change_cny: null, daily_change_pct: null,
+    daily_change_since: null, pnl_cny: null, pnl_pct: null, position_count: 1,
+    valuation_status: "missing", market_status: "unknown", as_of: null, sampled_at: "2026-12-21T00:00:00Z",
+  };
+  env.LEDGER.getByName = (id) => {
+    assert.equal(id, "account");
+    return { summary(...args) {
+      env.calls.push(args);
+      return { ...expected, positions: [{}], warnings: ["private"], composition: { price_times: {} }, round_id: "private" };
+    } };
+  };
+  const response = await worker.fetch(new Request(origin + "/api/summary?ignored=1", {
+    headers: { Authorization: "Bearer example", Cookie: "paper_session=example", "CF-Connecting-IP": "192.0.2.1" },
+  }), env);
+  assert.deepEqual(env.calls, [["Bearer example", "192.0.2.1"]]);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), expected);
+  assert.equal(response.headers.get("Content-Type"), "application/json; charset=utf-8");
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(response.headers.get("X-Frame-Options"), "DENY");
+});
+
 function environment() {
   const calls = [];
   return {

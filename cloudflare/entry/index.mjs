@@ -56,16 +56,46 @@ async function businessBody(request) {
   }
 }
 
+function summaryJson(body, status = 200, headers = {}) {
+  return Response.json(body, { status, headers: { "Content-Type": "application/json; charset=utf-8", ...headers } });
+}
+
+async function summary(request, env) {
+  if (request.method !== "GET") return summaryJson({ error: "method_not_allowed" }, 405, { Allow: "GET" });
+  const ip = request.headers.get("CF-Connecting-IP");
+  if (!ip) return summaryJson({ error: "missing_client_ip" }, 503);
+  const result = await env.LEDGER.getByName("account").summary(request.headers.get("Authorization"), ip);
+  if (result.error === "unauthorized") return summaryJson({ error: "unauthorized" }, 401);
+  if (result.error === "summary_rate_limited") {
+    return summaryJson({ error: "summary_rate_limited" }, 429, { "Retry-After": result.retryAfter === 300 ? "300" : "60" });
+  }
+  if (result.error) {
+    return summaryJson({ error: result.error === "maintenance_mode" ? "maintenance_mode" : "valuation_busy" }, 503);
+  }
+  const {
+    currency, total_assets_cny, daily_change_cny, daily_change_pct, daily_change_since, pnl_cny,
+    pnl_pct, position_count, valuation_status, market_status, as_of, sampled_at,
+  } = result;
+  return summaryJson({
+    currency, total_assets_cny, daily_change_cny, daily_change_pct, daily_change_since, pnl_cny,
+    pnl_pct, position_count, valuation_status, market_status, as_of, sampled_at,
+  });
+}
+
 async function route(request, env) {
   const url = new URL(request.url);
   const configured = env.PUBLIC_ORIGIN;
+  const isSummary = url.pathname === "/api/summary";
   if (url.protocol !== "https:") {
+    if (isSummary) return summaryJson({ error: "https_required" }, 403);
     return error("https_required", "私有远程入口必须使用 HTTPS", 403);
   }
   if (url.origin !== configured ||
       (request.headers.has("Host") && request.headers.get("Host") !== url.host)) {
+    if (isSummary) return summaryJson({ error: "host_rejected" }, 403);
     return error("host_rejected", "访问地址无效", 403);
   }
+  if (isSummary) return summary(request, env);
   const origin = request.headers.get("Origin");
   if (!readMethods.has(request.method) && origin !== null && origin !== configured) {
     return error("origin_rejected", "拒绝跨站写入请求", 403);

@@ -2,7 +2,7 @@ import { InvalidBody, readInput } from "./input";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { LedgerActivity } from "./activity";
-import { LedgerAuth } from "./auth";
+import { digest, LedgerAuth, secretMatches } from "./auth";
 import { DomainError, logFailure } from "./errors";
 import { InstrumentRegistry } from "./instruments";
 import { Maintenance, saveSetting, type LedgerEnv } from "./maintenance";
@@ -14,6 +14,7 @@ import { TradingEngine, routeTrading, healthRuntime, runTradeTick } from "./trad
 import { routeViews } from "./views";
 import { pollPlans } from "./views/alerts";
 import { heartbeat } from "./views/health";
+import { summary } from "./views/portfolio";
 import { capture } from "./views/sampling";
 
 function assemble(store: LedgerStore, env: LedgerEnv) {
@@ -64,6 +65,7 @@ function errorResponse(error: unknown): Response {
 }
 
 export class Ledger extends DurableObject<LedgerEnv> {
+  private readonly summaryCalls = new Map<string, number[]>();
   private readonly store = new LedgerStore(this.ctx.storage);
   private readonly activity = new LedgerActivity();
   private readonly auth = new LedgerAuth(this.store, this.env.PAPER_PASSWORD ?? "");
@@ -119,6 +121,45 @@ export class Ledger extends DurableObject<LedgerEnv> {
 
   heartbeat() {
     return heartbeat(this.store, new Date().toISOString(), this.maintenance.held, this.env.DAILY_BACKUP);
+  }
+  private failedSummaryAttempt(host: string) {
+    return this.store.atomic((c) => {
+      const now = Date.now() / 1000;
+      c.run("DELETE FROM runtime_attempts WHERE at<=?", now - 300);
+      if (c.all("SELECT 1 FROM runtime_attempts WHERE host=? LIMIT 1 OFFSET 9", host).length)
+        return { error: "summary_rate_limited", retryAfter: 300 };
+      c.run("INSERT INTO runtime_attempts VALUES(?,?)", host, now);
+      return { error: "unauthorized" };
+    });
+  }
+  private allowSummary(ip: string) {
+    const now = Date.now();
+    for (const [host, calls] of this.summaryCalls) {
+      if (calls[calls.length - 1] <= now - 60_000) this.summaryCalls.delete(host);
+    }
+    const calls = (this.summaryCalls.get(ip) ?? []).filter((time) => time > now - 60_000);
+    if (calls.length >= 30) return false;
+    this.summaryCalls.set(ip, [...calls, now]);
+    return true;
+  }
+  async summary(authHeader: string | null, clientIp: string) {
+    return this.activity.business(async () => {
+      if (this.maintenance.held) return { error: "maintenance_mode" };
+      const key = this.env.STOCKMOCK_SUMMARY_KEY;
+      const { PAPER_PASSWORD, STOCKMOCK_MAINTENANCE_KEY, STOCKMOCK_BACKUP_KEY, STOCKMOCK_IMPORT_KEY } = this.env;
+      if (!key || !/^[A-Za-z0-9._~+/-]+=*$/.test(key) || key.length < 32 ||
+          [PAPER_PASSWORD, STOCKMOCK_MAINTENANCE_KEY, STOCKMOCK_BACKUP_KEY, STOCKMOCK_IMPORT_KEY].includes(key) ||
+          !(await secretMatches(authHeader ?? "", "Bearer " + key))) {
+        return this.failedSummaryAttempt(await digest("summary:" + clientIp));
+      }
+      if (!this.allowSummary(clientIp)) return { error: "summary_rate_limited", retryAfter: 60 };
+      try {
+        return await summary(this.store, this.app().viewContext(), new Date().toISOString());
+      } catch (error) {
+        if (error instanceof DomainError && error.code === "valuation_busy") return { error: error.code };
+        throw error;
+      }
+    });
   }
   async ensure_alarm() {
     await this.activity.business(async () => {
