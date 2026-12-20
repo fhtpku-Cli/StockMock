@@ -29,7 +29,7 @@ node prepare.mjs staging ../../.omo/ts-staging
 
 摘要复用交易行情和汇率缓存，按每批至多 4 只获取报价。账本内最多缓存 60 秒，活动轮次数据、公司行动、北京时间日期或当日基准快照改变后重新计算。摘要读取不写快照，不填充交易预览缓存。错误凭证仅在运行态限频表中按独立来源计数，合法请求在内存按 IP 限频。12 张业务表及 v1 导出格式不变。
 
-首发和轮换使用同一份仓库脚本与配置。以下生产操作须另行授权。
+2026-12-21 已完成[首次正式发布](../outputs/只读资产摘要接口.md#正式上线与回退)。生产账本保留登录、备份、维护三项凭据并新增摘要凭据，入口不保存摘要凭据。首发和轮换使用同一份仓库脚本与配置。后续生产操作须另行授权。
 
 1. 在 `cloudflare/ledger-ts` 运行 `node prepare.mjs production "$RELEASE_DIR/ledger"`。脚本从仓库 `wrangler.jsonc` 生成新目录内的账本包及配置，目标必须为 `stockmock-ledger-ts-production`，保留 `LEDGER` 的 `Ledger` 类和原命名空间、`stockmock-marketdata`、`stockmock-backups-production` 及每日备份。禁止使用 `.omo` 下的隔离配置。
 2. 在同一目录由编排脚本将只含新 `STOCKMOCK_SUMMARY_KEY` 的 JSON 写入 `npx wrangler deploy --config "$RELEASE_DIR/ledger/wrangler.jsonc" --secrets-file /dev/stdin` 的标准输入。禁止在命令参数、文件或日志中写入密钥。回读目标账本部署版本和绑定名称。

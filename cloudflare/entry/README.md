@@ -1,5 +1,7 @@
 # Cloudflare 网页入口
 
+2026-12-21 已发布[工作台只读摘要](../../outputs/只读资产摘要接口.md#正式上线与回退)。正式入口 `stockmock` 的 `PUBLIC_ORIGIN` 为 `https://stockmock.personal-knowledge.workers.dev`，`LEDGER` 绑定到 `stockmock-ledger-ts-production` 的 `Ledger` 类。入口只转交摘要凭证，独立密钥仅配置在账本。入口 RPC 异常统一返回 503 和固定错误 `valuation_busy`，保留禁止缓存和安全响应头。
+
 入口与 `frontend/dist` 同次发布。先在 `frontend` 执行 `bun run build`。测试配置关闭 workers.dev 和预览网址，`PUBLIC_ORIGIN` 的占位地址必须由具体环境替换为唯一的 HTTPS 来源。在本机运行 Wrangler 时，用 `--local-upstream <主机:端口> --upstream-protocol https` 设置 Worker 实际看到的来源。
 
 匿名 `GET /api/heartbeat` 通过账本的只读 `heartbeat()` 调用获取四项[运维状态](../../outputs/云端运维补强实施与验收.md)，不传递 Cookie 或查询参数。
