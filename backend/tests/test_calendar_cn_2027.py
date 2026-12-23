@@ -1,4 +1,4 @@
-"""按国办放假区间独立核对 A 股 2027 草案，待上交所通知逐日核对后定稿。"""
+"""按沪深交易所 2026-12-23 发布的休市区间独立核对 2027 全年。"""
 
 from datetime import date, datetime, time, timedelta
 from typing import Final
@@ -9,7 +9,7 @@ import pytest
 from app.calendar import calendar, is_open, window
 from app.catalog import instrument
 
-# 直接用放假区间核对生成结果，不复用生成器的工作日列表。
+# 按公告的自然日区间检查，不复用生成器的工作日列表。
 HOLIDAYS: Final = (
     ("01-01", "01-03"),
     ("02-05", "02-13"),
@@ -36,6 +36,8 @@ def test_daily_session_and_hours(offset: int) -> None:
         assert window(CN, local) == (local.replace(hour=9, minute=30), local.replace(hour=14, minute=57))
         assert not is_open(CN, local.replace(hour=11, minute=30))
         assert is_open(CN, local.replace(hour=13))
+        assert is_open(CN, local.replace(hour=14, minute=56))
+        assert not is_open(CN, local.replace(hour=14, minute=57))
 
 
 def test_session_count_and_makeup_weekends() -> None:

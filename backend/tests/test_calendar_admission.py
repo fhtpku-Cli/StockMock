@@ -59,20 +59,38 @@ def test_reject_without_writes_when_settlement_calendar_missing(
     assert available(engine.store.read(), "CNY") == Decimal(1000000)
 
 
-def test_buy_and_fill_when_next_session_is_covered(engine: Engine) -> None:
-    # Given: 12 月 30 日仍能算出次日可卖时刻。
-    configure(engine, NORMAL)
+@pytest.mark.parametrize(
+    ("now", "active", "sellable"),
+    [
+        (NORMAL, NORMAL, datetime(2027, 12, 31, 1, 30, tzinfo=UTC)),
+        (
+            datetime(2026, 12, 30, 7, 1, tzinfo=UTC),
+            datetime(2026, 12, 31, 1, 30, tzinfo=UTC),
+            datetime(2027, 1, 4, 1, 30, tzinfo=UTC),
+        ),
+        (
+            datetime(2026, 12, 31, 1, 35, tzinfo=UTC),
+            datetime(2026, 12, 31, 1, 35, tzinfo=UTC),
+            datetime(2027, 1, 4, 1, 30, tzinfo=UTC),
+        ),
+    ],
+    ids=["ordinary", "year-end-preorder", "year-end-intraday"],
+)
+def test_buy_and_fill_when_next_session_is_covered(
+    engine: Engine, now: datetime, active: datetime, sellable: datetime
+) -> None:
+    configure(engine, now)
     body = request()
-    assert engine.preview(body, NORMAL).active_at == NORMAL
-    assert size_order(engine, body, NORMAL, 100).max_quantity > 0
-    order = engine.place(body, NORMAL)
+    assert engine.preview(body, now).active_at == active
+    assert size_order(engine, body, now, 100).max_quantity > 0
+    order = engine.place(body, now)
     quote = sample(engine, order)
     # When: 完整区间触发真实成交记账。
     engine.process(order.symbol, (quote,), quote.market_time + timedelta(seconds=1))
     # Then: 买单成交，持仓次日开盘解锁。
     state = engine.store.read()
     assert state.orders[0].status == "filled"
-    assert state.lots[0].sellable_at == datetime(2027, 12, 31, 1, 30, tzinfo=UTC)
+    assert state.lots[0].sellable_at == sellable
     assert len(state.ledger) == 2
 
 

@@ -13,7 +13,7 @@ from app.calendar_table import Schedule, TableDefinition
 EXCHANGES: Final = {"CN": "XSHG", "HK": "XHKG", "US": "XNYS"}
 FIRST: Final = "2006-11-29"
 CN_END: Final = date(2027, 12, 31)
-# 国务院办公厅 2027 年部分节假日安排草案映射，待上交所通知逐日核对后定稿。
+# 上证函〔2026〕4229 号、深证会〔2026〕492 号。仅列休市工作日，调休周末仍休市。
 CN_CLOSED_2027: Final = frozenset(
     {
         "01-01",

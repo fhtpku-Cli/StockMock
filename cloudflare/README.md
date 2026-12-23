@@ -17,11 +17,25 @@ npm run test:durable
 node prepare.mjs staging ../../.omo/ts-staging
 ```
 
-组装正式副本演练时将 `staging` 换成 `rehearsal` 并指定新目录。演练会分配一次性脚本名称，关闭每日备份并移除 R2 绑定。组装生产版本使用 `production` 和新目录，配置指向生产行情服务与生产备份桶。每次部署从对应的私有配置文件读取四项密钥，部署命令为 `npx wrangler deploy --config "$CONFIG" --secrets-file "$SECRETS_FILE"`。先核对资源归属，再将同一版本网页入口的 `LEDGER` 绑定指向该脚本。新账本初始为维护状态。
+组装正式副本演练时将 `staging` 换成 `rehearsal` 并指定新目录。演练会分配一次性脚本名称，关闭每日备份并移除 R2 绑定。组装生产版本使用 `production` 和新目录，配置指向生产行情服务与生产备份桶。保留已有的登录、维护和备份凭据。导入凭据仅在获准恢复时临时配置。新账本初始为维护状态。
 
 网页入口每分钟调用 `poll_plans`，每五分钟同时调用 `ensure_alarm`。账本闹钟处理撮合、记录资产快照，再检查北京时间当天的备份。共用测试桶的多个合成账户可分别将 `BACKUP_PREFIX` 配置为 `ledger/` 下各自的子目录，生产默认按 `ledger/YYYY-MM-DD.jsonl` 写入。维护、导出、导入、回退使用下文的同一套接口。
 
 运维检查可匿名请求同一 HTTPS 入口的 `GET /api/heartbeat`。请检查响应中的 `status` 和 `backup_status`，维护、心跳过期或备份逾期时仍可能收到 HTTP 200。接口只返回这两个状态、距上次成功的秒数和近七天中断次数，禁止缓存。入口与账本启用错误日志，关闭调用日志，不启用追踪。应用仅输出事件名和异常类型。每日备份失败后下一分钟重试，登录后的资产页只在逾期时显示提示。字段、时间边界和回退步骤见[云端运维补强实施与验收](../outputs/云端运维补强实施与验收.md)。
+
+### 工作台只读资产摘要
+
+账本通过独立 RPC 提供 [12 字段摘要](../outputs/只读资产摘要接口.md#接口契约)。只接受本环境账本 Worker Secret `STOCKMOCK_SUMMARY_KEY` 对应的 Bearer 凭证，至少 32 个字符，禁止复用登录、维护、备份和导入凭据。生成时使用 32 字节安全随机数的十六进制表示，通过管道注入，禁止写入文件或打印。联调时由编排者将同一新值分别管道写入两端对应环境，不能从账本回读明文。维护或停写期间返回 503。
+
+摘要复用交易行情和汇率缓存，按每批至多 4 只获取报价。账本内最多缓存 60 秒，活动轮次数据、公司行动、北京时间日期或当日基准快照改变后重新计算。摘要读取不写快照，不填充交易预览缓存。错误凭证仅在运行态限频表中按独立来源计数，合法请求在内存按 IP 限频。12 张业务表及 v1 导出格式不变。
+
+2026-12-21 已完成[首次正式发布](../outputs/只读资产摘要接口.md#正式上线与回退)。生产账本保留登录、备份、维护三项凭据并新增摘要凭据，入口不保存摘要凭据。首发和轮换使用同一份仓库脚本与配置。后续生产操作须另行授权。
+
+1. 在 `cloudflare/ledger-ts` 运行 `node prepare.mjs production "$RELEASE_DIR/ledger"`。脚本从仓库 `wrangler.jsonc` 生成新目录内的账本包及配置，目标必须为 `stockmock-ledger-ts-production`，保留 `LEDGER` 的 `Ledger` 类和原命名空间、`stockmock-marketdata`、`stockmock-backups-production` 及每日备份。禁止使用 `.omo` 下的隔离配置。
+2. 在同一目录由编排脚本将只含新 `STOCKMOCK_SUMMARY_KEY` 的 JSON 写入 `npx wrangler deploy --config "$RELEASE_DIR/ledger/wrangler.jsonc" --secrets-file /dev/stdin` 的标准输入。禁止在命令参数、文件或日志中写入密钥。回读目标账本部署版本和绑定名称。
+3. 先确认活跃账本已使用新版本。轮换时经现有入口实测新凭据 200、严格 12 键、旧凭据 401。首发时用已获准的私有候选入口连接目标账本验证，未曾配置旧凭据时改测匿名及错误凭据 401。不能从旧入口的 404 推断新版本是否生效。若尚无可用的私有验证路径，先交由编排者安排，不得提前切换。按 [Cloudflare 默认策略](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)，活跃对象可能延后约 5 分钟加载新版本。删除或轮换凭据后要实测撤销结果。
+4. 验证通过后方可切入口或工作台凭据。正式入口从仓库 `cloudflare/entry/wrangler.jsonc` 派生，使用 `stockmock`、`workers_dev: true`、`PUBLIC_ORIGIN=https://stockmock.personal-knowledge.workers.dev`，将 `LEDGER` 指向 `stockmock-ledger-ts-production` 的 `Ledger` 类，保留前端构建产物和每分钟 Cron。禁止直接使用带 `.invalid` 的模板。仅轮换时跳过入口部署，切换工作台的 `STOCKMOCK_READ_TOKEN`。
+5. 每次后续部署都要核对运行版本、入口与账本绑定、账本 Secret 名称及行情和备份资源，并复验新凭据 200、匿名 401 和响应键集合。只记录状态和键名。
 
 ## Python 对照站及共用配置
 
