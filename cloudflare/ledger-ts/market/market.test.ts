@@ -7,8 +7,10 @@ import {
   firstCandidateInterval,
   isOpen,
   priorSessionClose,
+  priorSessionDay,
   projectMarket,
   sellableTime,
+  sessionOnOrBefore,
   window,
 } from "./calendar";
 import { parseSearch, mergeSearch } from "./discovery";
@@ -44,6 +46,31 @@ test("交易所假日、午休、提前收市、微秒候选和 T+1", () => {
   ]);
   expect(tickSize(hk, "10")).toBe("0.005");
   expect(tickSize(hk, "10.0001")).toBe("0.01");
+});
+test("A 股年末预挂在次日生效，买入后跨元旦解锁，前收仍取上年末", () => {
+  expect(window(cn, "2026-12-30T07:01:00Z")).toEqual(["2026-12-31T01:30:00Z", "2026-12-31T06:57:00Z"]);
+  const opening = "2027-01-04T01:30:00Z";
+  expect(sellableTime(cn, "2026-12-31T02:00:00Z")).toBe(opening);
+  expect(sessionOnOrBefore("CN", opening)).toMatchObject({
+    day: "2027-01-04",
+    previousDay: "2026-12-31",
+    previousClose: "2026-12-31T07:00:00Z",
+  });
+  expect(priorSessionDay(cn, opening)).toBe("2026-12-31");
+});
+test("A 股春节前最后交易日收盘后跳过假期和调休周日", () => {
+  expect(isOpen(cn, "2027-02-04T06:56:00Z")).toBe(true);
+  expect(window(cn, "2027-02-04T06:57:00Z")).toEqual(["2027-02-15T01:30:00Z", "2027-02-15T06:57:00Z"]);
+  expect(isOpen(cn, "2027-02-05T02:00:00Z")).toBe(false);
+  expect(isOpen(cn, "2027-02-14T02:00:00Z")).toBe(false);
+  expect(isOpen(cn, "2027-02-15T01:30:00Z")).toBe(true);
+  expect(isOpen(cn, "2027-02-15T03:30:00Z")).toBe(false);
+  expect(isOpen(cn, "2027-02-15T05:00:00Z")).toBe(true);
+});
+test("A 股 2027 年末仍拒绝依赖未知交易日的买入和预挂", () => {
+  const unavailable = expect.objectContaining({ code: "calendar_unavailable" });
+  expect(() => sellableTime(cn, "2027-12-31T02:00:00Z")).toThrow(unavailable);
+  expect(() => window(cn, "2027-12-31T07:01:00Z")).toThrow(unavailable);
 });
 test("缓存保留实际原取得时刻、每用途独立且单次并发只下载一次", async () => {
   let clock = Date.parse(now),

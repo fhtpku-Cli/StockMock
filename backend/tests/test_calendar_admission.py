@@ -17,10 +17,10 @@ from tests.socket_support import client, server
 from tests.test_api import PASSWORD
 from tests.test_engine import ControlledProvider, request, sample
 
-NORMAL: Final = datetime(2026, 12, 30, 1, 35, tzinfo=UTC)
-PREOPEN: Final = datetime(2026, 12, 30, 7, 1, tzinfo=UTC)
-LAST: Final = datetime(2026, 12, 31, 1, 35, tzinfo=UTC)
-UNKNOWN: Final = datetime(2027, 1, 4, 1, 35, tzinfo=UTC)
+NORMAL: Final = datetime(2027, 12, 30, 1, 35, tzinfo=UTC)
+PREOPEN: Final = datetime(2027, 12, 30, 7, 1, tzinfo=UTC)
+LAST: Final = datetime(2027, 12, 31, 1, 35, tzinfo=UTC)
+UNKNOWN: Final = datetime(2028, 1, 4, 1, 35, tzinfo=UTC)
 
 
 def configure(engine: Engine, now: datetime) -> None:
@@ -59,20 +59,38 @@ def test_reject_without_writes_when_settlement_calendar_missing(
     assert available(engine.store.read(), "CNY") == Decimal(1000000)
 
 
-def test_buy_and_fill_when_next_session_is_covered(engine: Engine) -> None:
-    # Given: 12 月 30 日仍能算出次日可卖时刻。
-    configure(engine, NORMAL)
+@pytest.mark.parametrize(
+    ("now", "active", "sellable"),
+    [
+        (NORMAL, NORMAL, datetime(2027, 12, 31, 1, 30, tzinfo=UTC)),
+        (
+            datetime(2026, 12, 30, 7, 1, tzinfo=UTC),
+            datetime(2026, 12, 31, 1, 30, tzinfo=UTC),
+            datetime(2027, 1, 4, 1, 30, tzinfo=UTC),
+        ),
+        (
+            datetime(2026, 12, 31, 1, 35, tzinfo=UTC),
+            datetime(2026, 12, 31, 1, 35, tzinfo=UTC),
+            datetime(2027, 1, 4, 1, 30, tzinfo=UTC),
+        ),
+    ],
+    ids=["ordinary", "year-end-preorder", "year-end-intraday"],
+)
+def test_buy_and_fill_when_next_session_is_covered(
+    engine: Engine, now: datetime, active: datetime, sellable: datetime
+) -> None:
+    configure(engine, now)
     body = request()
-    assert engine.preview(body, NORMAL).active_at == NORMAL
-    assert size_order(engine, body, NORMAL, 100).max_quantity > 0
-    order = engine.place(body, NORMAL)
+    assert engine.preview(body, now).active_at == active
+    assert size_order(engine, body, now, 100).max_quantity > 0
+    order = engine.place(body, now)
     quote = sample(engine, order)
     # When: 完整区间触发真实成交记账。
     engine.process(order.symbol, (quote,), quote.market_time + timedelta(seconds=1))
     # Then: 买单成交，持仓次日开盘解锁。
     state = engine.store.read()
     assert state.orders[0].status == "filled"
-    assert state.lots[0].sellable_at == datetime(2026, 12, 31, 1, 30, tzinfo=UTC)
+    assert state.lots[0].sellable_at == sellable
     assert len(state.ledger) == 2
 
 
@@ -96,7 +114,7 @@ def test_sell_when_existing_lot_is_available_on_last_session(engine: Engine) -> 
 
 def test_t0_buy_when_cn_settlement_calendar_is_exhausted(engine: Engine) -> None:
     # Given: 实际 T+0 美股规则；已有外币避免无关汇率时效。
-    now = datetime(2026, 12, 31, 15, 35, tzinfo=UTC)
+    now = datetime(2027, 12, 31, 15, 35, tzinfo=UTC)
     configure(engine, now)
     with engine.store.transaction() as connection:
         state = engine.store.load(connection)
